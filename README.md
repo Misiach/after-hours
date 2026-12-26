@@ -10,6 +10,7 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Action | Control |
 |---|---|
 | Move / jump | Push off floor, walls or objects with your hands |
+| Snap turn (45°) | Flick the right thumbstick left or right |
 | Item menu | B (right controller) |
 | Pick item | Point right hand, right trigger |
 | Grab / throw any item | Hold grip near it (not the cart you sit in) |
