@@ -12,7 +12,8 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Move / jump | Push off floor, walls or objects with your hands |
 | Item menu | B (right controller) |
 | Pick item | Point right hand, right trigger |
-| Drive cart (while inside) | Hold right trigger, point where to go |
+| Grab / throw any item | Hold grip near it (not the cart you sit in) |
+| Move the cart | Shove or drag it; seated, push off a wall or floor |
 
 ## Make an APK
 An APK made this way is a wrapper that loads the game from **your own HTTPS site**, so itch.io cannot be that site.
@@ -34,4 +35,4 @@ On GitHub Pages, add an empty `.nojekyll` file so `.well-known` is published.
 Guide: https://developers.meta.com/horizon/documentation/web/pwa-packaging/
 
 ## Tuning (top of game.js)
-`ARM` arm length, `JUMP` and `MAXSPD` jump strength, `CART_SPEED`, `EYE` starting eye height.
+`ARM` arm length, `JUMP` and `MAXSPD` jump strength, `SL` / `DROP` ramp size, `EYE` starting eye height.
