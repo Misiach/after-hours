@@ -1,1 +1,37 @@
-# after-hours
+# After Hours: Gorilla Tutorial (WebXR, Meta Quest)
+
+## Put it on itch.io
+1. New project, Kind of project: **HTML**.
+2. Upload `after-hours-quest.zip` and tick **This file will be played in the browser**.
+3. Open the page in the Meta Quest Browser, press play, then **Enter VR**.
+If Enter VR reports an error inside the itch page, the embed is blocking VR. Try the frame's fullscreen button or open the game frame in its own tab.
+
+## Controls
+| Action | Control |
+|---|---|
+| Move / jump | Push off floor, walls or objects with your hands |
+| Item menu | B (right controller) |
+| Pick item | Point right hand, right trigger |
+| Drive cart (while inside) | Hold right trigger, point where to go |
+
+## Make an APK
+An APK made this way is a wrapper that loads the game from **your own HTTPS site**, so itch.io cannot be that site.
+1. Host these files at the root of a domain you control (for example a `yourname.github.io` repository).
+   You must be able to serve `/.well-known/assetlinks.json` from the domain root.
+2. On a computer with Node.js 18+:
+       npm install --global @meta-quest/bubblewrap-cli
+       bubblewrap init --manifest=https://YOUR-SITE/manifest.webmanifest --metaquest
+   Choose app mode **immersive** and pick a package name. Keep the keystore safe.
+3. Add your key's fingerprint, then upload the generated `assetlinks.json` to `/.well-known/`:
+       keytool -list -v -keystore android.keystore -alias android
+       bubblewrap fingerprint add YOUR_SHA256
+4. Build and install (Quest in Developer Mode):
+       bubblewrap build
+       adb install app-release-signed.apk
+   Find it under **Unknown Sources**.
+On GitHub Pages, add an empty `.nojekyll` file so `.well-known` is published.
+
+Guide: https://developers.meta.com/horizon/documentation/web/pwa-packaging/
+
+## Tuning (top of game.js)
+`ARM` arm length, `JUMP` and `MAXSPD` jump strength, `CART_SPEED`, `EYE` starting eye height.
