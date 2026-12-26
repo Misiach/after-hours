@@ -131,20 +131,25 @@ const ORDER=['cart','box','chair','barrel','trash'];
 const S={rig:[0,0,0],vel:[0,0,0],hist:[],objs:[],started:false,
   hands:[0,1].map(()=>({p:null,anchor:null,touch:false,n:[0,1,0],prevTrig:false,prevB:false,draw:[0,-9,0],aim:[0,0,-1],rot:null})),
   menu:{open:false,pos:[0,0,0],right:[1,0,0],n:[0,0,1],hover:-1},
-  step:0,moved:0,cartDist:0,head:[0,EYE,-1.2],fwd:[0,0,-1],tut:null};
+  step:0,yaw:0,turnReady:true,moved:0,cartDist:0,head:[0,EYE,-1.2],fwd:[0,0,-1],tut:null};
 let sfx=()=>{}, haptic=()=>{}, rainVolume=()=>{};
 
 // ---------- collision ----------
-function solids(skipCart){
+const I3=()=>[[1,0,0],[0,1,0],[0,0,1]];
+const rot=(R,v)=>[0,1,2].map(i=>R[0][i]*v[0]+R[1][i]*v[1]+R[2][i]*v[2]);
+const inv=(R,v)=>[dot(R[0],v),dot(R[1],v),dot(R[2],v)];
+const yawM=a=>[[Math.cos(a),0,-Math.sin(a)],[0,1,0],[Math.sin(a),0,Math.cos(a)]];
+const yawOf=R=>Math.atan2(R[2][0]-R[0][2],R[0][0]+R[2][2]);
+function ortho(R){const x=norm(R[0]),y=norm(sub(R[1],mul(x,dot(x,R[1]))));return[x,y,cross(x,y)]}
+function ori(o){o.R=o.R||I3();o.w=o.w||[0,0,0];return o}
+const toLocal=(o,p)=>inv(o.R,sub(p,o.p)), toWorld=(o,q)=>add(o.p,rot(o.R,q));
+function solids(){
   const list=STATIC.map(b=>({b,o:null}));
   list.push({ramp:true,o:null});
   for(const o of S.objs){
-    if(skipCart&&o.type==='cart')continue;
     if(S.hands.some(h=>h.held===o))continue;
-    for(const c of PROPS[o.type].col){
-      const x=o.p[0]+c[0],y=o.p[1]+c[1],z=o.p[2]+c[2];
-      list.push({o,b:box(x-c[3],y-c[4],z-c[5],x+c[3],y+c[4],z+c[5])});
-    }
+    ori(o);
+    for(const c of PROPS[o.type].col)list.push({o,b:box(c[0]-c[3],c[1]-c[4],c[2]-c[5],c[0]+c[3],c[1]+c[4],c[2]+c[5])});
   }
   return list;
 }
@@ -165,7 +170,13 @@ function pushRamp(p,r){
   if(d>=r||d<-.6)return null;
   p[1]=gy+r/ny;return[0,ny,K*ny];
 }
-const hitTest=(p,r,s)=>s.ramp?pushRamp(p,r):pushOut(p,r,s.b);
+function hitTest(p,r,s){
+  if(s.ramp)return pushRamp(p,r);
+  if(!s.o)return pushOut(p,r,s.b);
+  const q=toLocal(s.o,p),n=pushOut(q,r,s.b);if(!n)return null;
+  const w=toWorld(s.o,q);for(let i=0;i<3;i++)p[i]=w[i];
+  return rot(s.o.R,n);
+}
 function sweep(from,to,list){
   const d=sub(to,from),steps=Math.max(1,Math.ceil(len(d)/(HAND_R*0.5)));
   const p=[...from];
@@ -201,47 +212,161 @@ function keepInside(headLocal){
 }
 
 // ---------- props ----------
-const bounds=(o,p=o.p)=>{const d=PROPS[o.type];return box(p[0]-d.hx,p[1],p[2]-d.hz,p[0]+d.hx,p[1]+d.h,p[2]+d.hz)};
-const overlap=(a,b)=>[0,1,2].every(i=>a.min[i]<b.max[i]-1e-4&&a.max[i]>b.min[i]+1e-4);
-// move one object along one axis; returns false if blocked
-function moveAxis(o,i,d){
-  if(!d)return true;
-  const p=[...o.p];p[i]+=d;const a=bounds(o,p),now=bounds(o);
-  for(const b of STATIC)if(!(i!==1&&b.max[1]<=0)&&!(i===1&&b.max[1]<=0)&&overlap(a,b))return false;
-  for(const q of S.objs){
-    if(q===o||!overlap(a,bounds(q))||overlap(now,bounds(q)))continue;
-    if(i!==1&&q.type!=='cart')q.v[i]=clamp(d*40,-2,2);
-    return false;
-  }
-  o.p=p;return true;
+const half=o=>{const d=PROPS[o.type];return[d.hx,d.h/2,d.hz]};
+const com=o=>add(o.p,mul(o.R[1],PROPS[o.type].h/2));
+const setCom=(o,c)=>{o.p=sub(c,mul(o.R[1],PROPS[o.type].h/2))};
+function aabb(o){
+  ori(o);const h=half(o),c=com(o),e=[0,1,2].map(i=>Math.abs(o.R[0][i])*h[0]+Math.abs(o.R[1][i])*h[1]+Math.abs(o.R[2][i])*h[2]);
+  return box(c[0]-e[0],c[1]-e[1],c[2]-e[2],c[0]+e[0],c[1]+e[1],c[2]+e[2]);
 }
-// move a held object toward the hand without passing through walls; its speed becomes the throw
-function carry(o,want,dt){
-  const before=[...o.p];want=[want[0],Math.max(want[1],groundY(want[2])),want[2]];
-  const n=Math.max(1,Math.ceil(len(sub(want,o.p))/.04));
-  const step=mul(sub(want,o.p),1/n);
-  for(let k=0;k<n;k++)for(const i of[1,0,2])moveAxis(o,i,step[i]);
-  const v=mul(sub(o.p,before),1/dt),sp=len(v);
-  o.v=add(mul(o.v,.5),mul(sp>5?mul(v,5/sp):v,.5));o.ground=false;
+const overlap=(a,b)=>[0,1,2].every(i=>a.min[i]<b.max[i]-1e-4&&a.max[i]>b.min[i]+1e-4);
+const SOLID=STATIC.filter(b=>b.max[1]>0); // floors are handled by groundY
+// sample points on each shape, relative to its centre; round things get circles so they roll
+const POINTS={};
+function points(type){
+  if(POINTS[type])return POINTS[type];
+  const d=PROPS[type],h=d.h/2,out=[];
+  if(type==='barrel'||type==='trash'){
+    for(const y of[-h,0,h]){const r=y===0&&type==='barrel'?d.hx+.012:d.hx-.015;for(let i=0;i<24;i++){const a=i*Math.PI/12;out.push([Math.cos(a)*r,y,Math.sin(a)*r])}}
+    out.push([0,h,0],[0,-h,0]);
+  }else for(const x of[-d.hx,0,d.hx])for(const y of[-h,0,h])for(const z of[-d.hz,0,d.hz])if(x||y||z)out.push([x,y,z]);
+  return POINTS[type]=out;
+}
+// every penetration of object o: {x:point, n:normal, d:depth, q:other object}
+function contacts(o){
+  const list=[],c=com(o);
+  const near=S.objs.filter(q=>q!==o&&len(sub(com(q),c))<1.8&&!(o.type==='cart'));
+  for(const a of points(o.type)){
+    const x=add(c,rot(o.R,a)),gy=groundY(x[2]);
+    if(x[1]<gy){const up=x[2]>Z2&&x[2]<ZB?norm([0,1,K]):[0,1,0];list.push({x,n:up,d:(gy-x[1])*up[1]})}
+    for(const b of SOLID){const p=[...x],n=pushOut(p,.001,b);if(n)list.push({x,n,d:len(sub(p,x))})}
+    for(const q of near){
+      const l=inv(q.R,sub(x,com(q))),h=half(q);
+      if(Math.abs(l[0])>=h[0]||Math.abs(l[1])>=h[1]||Math.abs(l[2])>=h[2])continue;
+      let ax=0,best=1e9;for(let i=0;i<3;i++){const m=h[i]-Math.abs(l[i]);if(m<best){best=m;ax=i}}
+      list.push({x,n:mul(q.R[ax],Math.sign(l[ax])||1),d:best,q});
+    }
+  }
+  return list;
+}
+const inertia=o=>{const h=half(o);return(h[0]*h[0]+h[1]*h[1]+h[2]*h[2])/3*1.3};
+const wake=o=>{o.asleep=0};
+function spin(R,w,dt){
+  const a=len(w)*dt;if(a<1e-6)return R;
+  const k=norm(w),c=Math.cos(a),s=Math.sin(a);
+  return ortho(R.map(v=>add(add(mul(v,c),mul(cross(k,v),s)),mul(k,dot(k,v)*(1-c)))));
+}
+// push an object out of whatever it is in (positions only)
+function depenetrate(o,list){
+  let c=com(o);const done=[];
+  for(const k of[...list].sort((a,b)=>b.d-a.d)){
+    const rest=k.d-done.reduce((m,p)=>Math.max(m,p.d*dot(p.n,k.n)),0);
+    if(rest>.001){const share=k.q&&k.q.type!=='cart'?.5:1;c=add(c,mul(k.n,rest*share*.8));done.push(k)}
+  }
+  setCom(o,c);
+}
+function stepBody(o,dt){
+  if(o.asleep>.6)return;
+  const I=inertia(o);
+  o.v[1]-=GRAV*dt;
+  o.R=spin(o.R,o.w,dt);const c=add(com(o),mul(o.v,dt));setCom(o,c);
+  const list=contacts(o),cm=com(o);
+  for(let it=0;it<3;it++)for(const k of list){
+    const q=k.q,rv=sub(k.x,cm);
+    let vp=add(o.v,cross(o.w,rv));
+    const r2=q?sub(k.x,com(q)):null;
+    if(q)vp=sub(vp,add(q.v,cross(q.w,r2)));
+    const vn=dot(vp,k.n);if(vn>=0)continue;
+    const share=q&&q.type!=='cart';
+    const impulse=(dir,j)=>{
+      o.v=add(o.v,mul(dir,j));o.w=add(o.w,mul(cross(rv,dir),j/I));
+      if(share){q.v=sub(q.v,mul(dir,j*.7));q.w=sub(q.w,mul(cross(r2,dir),j*.7/inertia(q)));if(Math.abs(vn)>.3)wake(q)}
+    };
+    const rn=cross(rv,k.n),j=-(1+(vn<-1.2?.25:0))*vn/(1+dot(rn,rn)/I);
+    impulse(k.n,j);
+    const vt=sub(vp,mul(k.n,vn)),vl=len(vt);
+    if(vl>1e-4){const t=mul(vt,-1/vl),rt=cross(rv,t);impulse(t,Math.min(vl/(1+dot(rt,rt)/I),j*.8))}
+    if(it===0&&vn<-1.4)sfx('pat');
+  }
+  if(list.length){
+    depenetrate(o,list);o.ground=true;
+    const round=o.type==='barrel'||o.type==='trash';o.v=mul(o.v,Math.exp(-(round?.3:1.5)*dt));o.w=mul(o.w,Math.exp(-(round?.4:2.5)*dt));
+    o.asleep=len(o.v)<.12&&len(o.w)<.5?(o.asleep||0)+dt:0;
+    if(o.asleep>.6){o.v=[0,0,0];o.w=[0,0,0]}
+  }else{o.ground=false;o.asleep=0}
+  const sp=len(o.v);if(sp>7)o.v=mul(o.v,7/sp);
+  const ws=len(o.w);if(ws>15)o.w=mul(o.w,15/ws);
+}
+// the cart rolls on casters: it stays level, can yaw, and keeps its momentum
+const walls=o=>{const a=aabb(o);a.min[1]=Math.max(a.min[1],o.p[1]+.14);return SOLID.some(b=>overlap(a,b))};
+function stepCart(o,dt){
+  const ramp=o.ground&&o.p[2]>Z2&&o.p[2]<ZB;
+  if(ramp)o.v[2]+=GRAV*K*.7*dt;
+  if(o.ground){const f=Math.exp(-(ramp?.08:.6)*dt);o.v[0]*=f;o.v[2]*=f;if(!ramp&&Math.hypot(o.v[0],o.v[2])<.04)o.v[0]=o.v[2]=0}
+  o.v[2]=clamp(o.v[2],-5,5);
+  // settle upright after being carried around
+  const yaw=yawOf(o.R),T=yawM(yaw),k=1-Math.exp(-7*dt),mid=com(o);
+  o.R=ortho(o.R.map((v,i)=>add(v,mul(sub(T[i],v),k))));setCom(o,mid);
+  if(Math.abs(o.w[1])>.01){
+    const old=o.R,oc=com(o);o.R=spin(o.R,[0,o.w[1],0],dt);setCom(o,oc);
+    if(walls(o)){o.R=old;setCom(o,oc);o.w[1]*=-.3}
+  }
+  o.w=[0,o.w[1]*Math.exp(-1.8*dt),0];
+  o.v[1]-=GRAV*dt;o.p=[o.p[0],o.p[1]+o.v[1]*dt,o.p[2]];
+  for(const i of[0,2]){
+    const n=Math.max(1,Math.ceil(Math.abs(o.v[i]*dt)/.05));
+    for(let j=0;j<n;j++){
+      const old=[...o.p],was=walls(o);o.p[i]+=o.v[i]*dt/n;
+      if(!was&&walls(o)){o.p=old;if(Math.abs(o.v[i])>.5){sfx('bump');if(inCart()===o)haptic(1,.6,50)}o.v[i]*=-.2;break}
+    }
+  }
+  const gy=groundY(o.p[2]);
+  if(o.p[1]<=gy+.001||(o.ground&&o.p[1]-gy<.08&&o.v[1]<=0)){o.p[1]=gy;o.v[1]=0;o.ground=true}else o.ground=false;
+  if(walls(o)){ // turned or dropped into a wall: nudge back into the room
+    const c=com(o);for(const b of SOLID)if(overlap(aabb(o),b)){const d=sub(c,mul(add(b.min,b.max),.5)),a=aabb(o);
+      const push=[0,2].map(i=>({i,v:d[i]>0?b.max[i]-a.min[i]:b.min[i]-a.max[i]})).sort((x,y)=>Math.abs(x.v)-Math.abs(y.v))[0];
+      o.p[push.i]+=push.v}
+  }
+}
+// shove an object at world point x with velocity change dv
+function shove(o,x,dv){
+  wake(o);o.pushed=true;
+  const rv=sub(x,com(o));
+  if(o.type==='cart'){
+    o.v[0]=clamp(dv[0],-3.5,3.5);o.v[2]=clamp(dv[2],-3.5,3.5);
+    o.w[1]=clamp((rv[2]*dv[0]-rv[0]*dv[2])*1.6,-2.5,2.5);
+  }else{
+    o.v=add(o.v,mul(dv,.7));o.w=add(o.w,mul(cross(rv,dv),.35/inertia(o)));
+  }
+}
+const nearest=(o,p)=>{ori(o);const h=half(o),c=com(o),l=inv(o.R,sub(p,c));return add(c,rot(o.R,l.map((v,i)=>clamp(v,-h[i],h[i]))))};
+// a held object follows the hand, position and rotation
+function carry(o,h,target,rotH,dt){
+  const before=com(o),Rb=o.R;
+  o.R=ortho(h.rel.map(v=>rot(rotH,v)));setCom(o,add(target,rot(rotH,h.off)));
+  for(let i=0;i<3;i++){const l=contacts(o).filter(k=>!k.q);if(!l.length)break;depenetrate(o,l)}
+  let v=mul(sub(com(o),before),1/dt),w=mul(add(add(cross(Rb[0],o.R[0]),cross(Rb[1],o.R[1])),cross(Rb[2],o.R[2])),.5/dt);
+  const sp=len(v);if(sp>5)v=mul(v,5/sp);
+  o.v=add(mul(o.v,.5),mul(v,.5));o.w=add(mul(o.w,.5),mul(w,.5));o.ground=false;wake(o);
   if(o.type==='cart')o.pushed=true;
 }
-function free(type,p){const a=bounds({type},p);
-  return !STATIC.some(b=>overlap(a,b))&&!S.objs.some(q=>overlap(a,bounds(q)))}
+function free(type,p){const a=aabb({type,p});
+  return !SOLID.some(b=>overlap(a,b))&&!S.objs.some(q=>overlap(a,aabb(q)))}
 function spawn(type){
   if(type==='cart')S.objs=S.objs.filter(o=>o.type!=='cart');
   if(S.objs.length>=10)S.objs.splice(S.objs.findIndex(o=>o.type!=='cart'),1);
   const f=norm([S.fwd[0],0,S.fwd[2]]),d=PROPS[type];
-  const want=add(S.head,mul(f,0.75+d.hz));
+  const want=add(S.head,mul(f,0.55+d.hz));
   let best=null,bd=1e9;
-  for(let x=X0+.1;x<X1;x+=.15)for(let z=Z0+.1;z<Z2;z+=.15){
-    const p=[x,.03,z];
-    if(!free(type,p))continue;
-    if(Math.abs(x-S.head[0])<d.hx+.25&&Math.abs(z-S.head[2])<d.hz+.25)continue;
-    const k=Math.hypot(x-want[0],z-want[2]);
-    if(k<bd){bd=k;best=p}
+  for(let x=X0+.1;x<X1;x+=.12)for(let z=Z0+.1;z<Z3;z+=.12){
+    const reach=Math.hypot(x-want[0],z-want[2]);if(reach>=bd)continue;
+    if(Math.abs(x-S.head[0])<d.hx+.22&&Math.abs(z-S.head[2])<d.hz+.22)continue;
+    // rest on the highest ground under the footprint
+    const p=[x,groundY(z-d.hz)+.02,z];
+    if(free(type,p)){bd=reach;best=p}
   }
   if(!best)return false;
-  S.objs.push({type,p:best,v:[0,0,0]});sfx('spawn');return true;
+  S.objs.push(ori({type,p:best,v:[0,0,0]}));sfx('spawn');return true;
 }
 
 // ---------- menu ----------
@@ -264,7 +389,7 @@ function menuRay(origin,dir){
 
 // ---------- tutorial ----------
 const STEPS=[
-  ['MOVE LIKE A GORILLA','Plant a hand on the floor or a wall','and push your body with your arm.','Push down hard to jump.'],
+  ['MOVE LIKE A GORILLA','Plant a hand on the floor or a wall','and push your body with your arm.','Right stick: snap turn.'],
   ['OPEN THE ITEM MENU','Press the B button','on your right controller.'],
   ['SPAWN A SHOPPING CART','Point your right hand at','Shopping Cart and pull the trigger.'],
   ['PUSH THE CART','Shove it with your hands, or hold','GRIP to grab it. Take it to the ramp','at the end of the hallway.'],
@@ -274,7 +399,7 @@ const STEPS=[
 ];
 function inCart(){
   const c=S.objs.find(o=>o.type==='cart');if(!c)return null;
-  const dx=S.head[0]-c.p[0],dz=S.head[2]-c.p[2],feet=S.head[1]-.6-c.p[1];
+  const[dx,,dz]=toLocal(ori(c),S.head),feet=S.head[1]-.6-c.p[1];
   return Math.abs(dx)<.4&&Math.abs(dz)<.56&&feet>.2&&feet<.9?c:null;
 }
 function tutorial(){
@@ -313,7 +438,8 @@ function update(dt,input){
   }
 
   // arm locomotion
-  let list=solids(false);
+  let list=solids();
+  const handList=()=>list.filter(s=>!(s.o&&s.o.type==='cart'&&s.o!==riding)); // a loose cart gives way, it is not a handhold
   const yawR=norm([-input.fwd[2],0,input.fwd[0]]);
   const pushes=[];
   for(let i=0;i<2;i++){
@@ -328,41 +454,50 @@ function update(dt,input){
       let best=null,bd=.14;
       for(const o of S.objs){
         if(o===riding)continue;
-        const b=bounds(o),q=[0,1,2].map(j=>clamp(target[j],b.min[j],b.max[j])),d=len(sub(target,q));
+        const d=len(sub(target,nearest(o,target)));
         if(d<bd){bd=d;best=o}
       }
-      if(best){for(const g of S.hands)if(g.held===best)g.held=null;h.held=best;h.off=sub(best.p,target);haptic(i,.6,40);sfx('pat');list=solids(false)}
-    }
-    h.prevGrip=!!c.grip;
-    if(h.held&&(!c.grip||!S.objs.includes(h.held))){h.held=null;list=solids(false)}
-    if(h.held){carry(h.held,add(target,h.off),dt);h.p=[...target];h.draw=target;h.touch=false;continue}
-    // pushing the cart
-    const cart=S.objs.find(o=>o.type==='cart');
-    if(cart&&cart!==riding){
-      const b=bounds(cart),q=[0,1,2].map(j=>clamp(target[j],b.min[j],b.max[j]));
-      const toX=cart.p[0]-target[0],toZ=cart.p[2]-target[2];
-      if(len(sub(target,q))<.1&&hv[0]*toX+hv[2]*toZ>0&&Math.hypot(hv[0],hv[2])>.25){
-        cart.v[0]=clamp(hv[0]*1.3,-3,3);cart.v[2]=clamp(hv[2]*1.3,-3,3);cart.pushed=true;
+      if(best){
+        for(const g of S.hands)if(g.held===best)g.held=null;
+        h.held=best;h.off=inv(c.rot,sub(com(best),target));h.rel=best.R.map(v=>inv(c.rot,v));h.obj=null;
+        haptic(i,.6,40);sfx('pat');list=solids();
       }
     }
+    h.prevGrip=!!c.grip;
+    if(h.held&&(!c.grip||!S.objs.includes(h.held))){h.held=null;list=solids()}
+    if(h.held){carry(h.held,h,target,c.rot,dt);h.p=[...target];h.draw=target;h.touch=false;continue}
+    // hands push the cart and loose things
+    for(const o of S.objs){
+      if(o===riding||S.hands.some(g=>g.held===o))continue;
+      const q=nearest(o,target),touching=len(sub(target,q))<HAND_R+.05;
+      if(touching&&Math.hypot(hv[0],hv[1],hv[2])>.2&&dot(hv,sub(com(o),target))>0){
+        if(!(h.shoving===o)){haptic(i,.4,30);sfx('pat')}
+        h.shoving=o;
+        shove(o,target,o.type==='cart'?mul(hv,1.5):mul(hv,h.fresh===o?.15:1));h.fresh=o;
+      }else if(!touching&&h.shoving===o){h.shoving=null;h.fresh=null}
+    }
     if(h.touch&&h.obj){ // contact rides with the object it is on
-      if(S.objs.includes(h.obj))h.p=add(h.obj.p,h.rel);else h.touch=false;
+      if(S.objs.includes(h.obj)&&h.touchLocal)h.p=toWorld(h.obj,h.touchLocal);else h.touch=false;
     }
     if(!h.p||len(sub(h.p,target))>.9){h.p=[...target];h.touch=false}
     const was=h.touch;let res;
     if(was&&dot(sub(target,h.p),h.n)<0.002&&len(sub(h.p,target))<.6)res={p:h.p,hit:{n:h.n,o:h.obj}};
-    else res=sweep(h.p,target,list);
+    else res=sweep(h.p,target,handList());
     h.touch=!!res.hit;h.p=res.p;h.draw=res.p;
     if(res.hit){
-      const o=res.hit.o;h.n=res.hit.n;h.obj=o;if(o)h.rel=sub(res.p,o.p);
+      const o=res.hit.o;h.n=res.hit.n;h.obj=o;if(o)h.touchLocal=toLocal(o,res.p);
       pushes.push(sub(res.p,target));
       const speed=c.lastPos?len(sub(c.pos,c.lastPos))/dt:0;
       if(!was){
         if(speed>.4){sfx('pat');haptic(i,.4,25)}
-        // slapping a loose prop shoves it
-        if(o&&o.type!=='cart'&&speed>.7&&c.lastPos){const d=sub(c.pos,c.lastPos);o.v[0]+=clamp(d[0]/dt,-2,2)*.8;o.v[2]+=clamp(d[2]/dt,-2,2)*.8}
       }
     }
+  }
+  for(const o of S.objs){
+    if(o.type!=='cart'||o===riding)continue;
+    const chest=add(S.head,[0,-.3,0]),q=nearest(o,chest),d=sub(q,chest);
+    const step=mul(sub(S.rig,startRig),1/dt),vx=step[0]+S.vel[0],vz=step[2]+S.vel[2];
+    if(len(d)<.3&&vx*(o.p[0]-chest[0])+vz*(o.p[2]-chest[2])>.05){o.v[0]=clamp(vx*1.2,-3,3);o.v[2]=clamp(vz*1.2,-3,3);o.pushed=true}
   }
   const seatCart=riding;
   if(seatCart&&pushes.length&&S.hands.some(h=>h.touch&&!h.obj)){
@@ -382,7 +517,10 @@ function update(dt,input){
     const n=Math.max(1,Math.ceil(len(S.vel)*dt/.05));
     for(let k=0;k<n;k++){S.rig=add(S.rig,mul(S.vel,dt/n));bodyResolve(input.head,list)}
   }
-  const grounded=bodyResolve(input.head,list);
+  // probe slightly below the feet so resting contact still counts
+  const probe=[...S.rig];probe[1]-=.02;const kept=S.rig,keptV=S.vel;
+  S.rig=probe;const grounded=bodyResolve(input.head,list);S.rig=kept;S.vel=keptV;
+  bodyResolve(input.head,list);
   keepInside(input.head);
   S.grounded=grounded;
 
@@ -401,35 +539,28 @@ function update(dt,input){
       if(len(v)>.4){S.vel=mul(v,JUMP);const sp=len(S.vel);if(sp>MAXSPD)S.vel=mul(S.vel,MAXSPD/sp)}
     }
     S.hist=[];S.wasPush=false;
-    if(grounded){S.vel[0]*=Math.exp(-8*dt);S.vel[2]*=Math.exp(-8*dt)}
+    if(grounded){S.vel[0]*=Math.exp(-18*dt);S.vel[2]*=Math.exp(-18*dt);if(Math.hypot(S.vel[0],S.vel[2])<.15)S.vel[0]=S.vel[2]=0}
   }
   S.moved+=Math.hypot(S.rig[0]-startRig[0],S.rig[2]-startRig[2]);
 
-  for(const o of S.objs){
+  for(const o of[...S.objs]){
+    ori(o);
     if(S.hands.some(h=>h.held===o))continue;
-    const before=[...o.p],isCart=o.type==='cart';
-    const onRamp=o.p[2]>Z2&&o.p[2]<ZB&&o.ground;
-    if(isCart){
-      if(onRamp)o.v[2]+=GRAV*K*.55*dt;
-      const f=Math.exp(-(onRamp?.15:o.ground?1.1:0)*dt);o.v[0]*=f;o.v[2]=clamp(o.v[2]*f,-4.5,4.5);
-    }
-    o.v[1]-=GRAV*dt;
-    if(!moveAxis(o,1,o.v[1]*dt))o.v[1]=0,o.ground=true;else o.ground=false;
-    for(const i of[0,2]){
-      const n=Math.max(1,Math.ceil(Math.abs(o.v[i]*dt)/.05));
-      for(let k=0;k<n;k++)if(!moveAxis(o,i,o.v[i]*dt/n)){if(isCart&&Math.abs(o.v[i])>.5){sfx('bump');if(riding===o)haptic(1,.6,50)}o.v[i]=0;break}
-    }
-    const gy=groundY(o.p[2]);
-    if(o.p[1]<=gy+.001||(before[1]-groundY(before[2])<.01&&o.p[1]-gy<.08&&o.v[1]<=0&&o.p[2]>Z2)){o.p[1]=gy;o.v[1]=0;o.ground=true}
-    if(!isCart&&o.ground){const f=Math.exp(-5*dt);o.v[0]*=f;o.v[2]*=f}
-    const d=sub(o.p,before),dist=Math.hypot(d[0],d[2]);
-    if(isCart){
+    const before=[...o.p],yaw=yawOf(o.R);
+    if(o.type==='cart'){
+      stepCart(o,dt);
+      const d=sub(o.p,before),dist=Math.hypot(d[0],d[2]);
       if(o.pushed)S.cartDist+=dist;
       if(dist/dt>.4&&o.ground)sfx('roll');
-    }
-    if(o===riding){ // carry the rider
-      S.rig=add(S.rig,d);S.vel=[0,Math.max(S.vel[1],-1),0];
-      for(const h of S.hands)if(h.p&&!(h.touch&&h.obj))h.p=add(h.p,d);
+      if(o===riding){ // carry the rider, including when the cart turns (the view itself never turns)
+        const head=add(input.head,S.rig),off=sub(head,before),turned=rot(yawM(yawOf(o.R)-yaw),off);
+        const move=sub(add(o.p,turned),head);
+        S.rig=add(S.rig,move);S.vel=[0,Math.max(S.vel[1],-1),0];
+        for(const h of S.hands)if(h.p&&!(h.touch&&h.obj))h.p=add(h.p,move);
+      }
+    }else{
+      for(let k=0;k<5;k++)stepBody(o,dt/5);
+      if(o.p[1]<-DROP-4||o.p.some(v=>!isFinite(v)))S.objs.splice(S.objs.indexOf(o),1);
     }
   }
   S.head=add(input.head,S.rig);
@@ -606,7 +737,7 @@ function render(vp,eye,time){
   let u=prog.lit.u;gl.useProgram(prog.lit.p);
   gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.t,time);
   drawMesh(room,IDENT);drawMesh(outside,IDENT);
-  for(const o of S.objs)drawMesh(propMesh[o.type],trans(o.p));
+  for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p))}
   // gorilla body, arms and hands
   const f=norm([S.fwd[0],0,S.fwd[2]]),back=mul(f,-1),rt=cross([0,1,0],back);
   drawMesh(torsoMesh,basis(rt,[0,1,0],back,S.head));
@@ -695,6 +826,19 @@ function startAudio(){
 const axes=m=>[[m[0],m[1],m[2]],[m[4],m[5],m[6]],[m[8],m[9],m[10]]];
 let session=null,refSpace=null,lastT=0,lastLocal=[null,null],sources=[];
 haptic=(i,v,ms)=>{const s=sources.find(s=>s.handedness===(i?'right':'left'));const a=s&&s.gamepad&&s.gamepad.hapticActuators&&s.gamepad.hapticActuators[0];if(a)a.pulse(v,ms)};
+const TURN=Math.PI/4;
+function snapTurn(dir,head){
+  const old=yawM(S.yaw);S.yaw-=dir*TURN;const now=yawM(S.yaw);
+  S.rig=add(S.rig,sub(rot(old,head),rot(now,head)));
+  for(const h of S.hands){h.p=null;h.touch=false;h.last=null}
+  lastLocal=[null,null];S.hist=[];S.wasPush=false;
+}
+function toPlayer(input){
+  const Y=yawM(S.yaw),v=a=>rot(Y,a);
+  input.head=v(input.head);input.fwd=v(input.fwd);
+  for(const c of input.hands)if(c){c.pos=v(c.pos);c.aim=v(c.aim);c.rot=c.rot.map(v);if(c.lastPos)c.lastPos=v(c.lastPos)}
+  return input;
+}
 function frame(t,f){
   session.requestAnimationFrame(frame);
   const pose=f.getViewerPose(refSpace);if(!pose)return;
@@ -713,9 +857,12 @@ function frame(t,f){
     const aim=[-a[8],-a[9],-a[10]];
     input.hands[i]={pos:[p.x,p.y,p.z],aim,rot:axes(a),lastPos:lastLocal[i],
       trigger:!!b[0]&&(b[0].pressed||b[0].value>.5),grip:!!b[1]&&(b[1].pressed||b[1].value>.5),b:!!b[5]&&b[5].pressed};
-    lastLocal[i]=input.hands[i].pos;
+    lastLocal[i]=[p.x,p.y,p.z];
   }
-  update(dt,input);
+  const pad=sources.find(s=>s.handedness==='right'&&s.gamepad),stick=pad&&pad.gamepad.axes&&pad.gamepad.axes.length>2?pad.gamepad.axes[2]:0;
+  if(Math.abs(stick)<.3)S.turnReady=true;
+  else if(S.turnReady&&Math.abs(stick)>.7&&S.started){S.turnReady=false;snapTurn(Math.sign(stick),rot(yawM(0),input.head));haptic(1,.2,20)}
+  update(dt,toPlayer(input));
   S.lastRight=input.hands[1]?add(input.hands[1].pos,S.rig):null;
   followHud(dt);
   rainVolume(len(sub(S.head,[(WIN.x0+WIN.x1)/2,1.5,Z0])));
@@ -725,8 +872,9 @@ function frame(t,f){
   for(const view of pose.views){
     const v=layer.getViewport(view);gl.viewport(v.x,v.y,v.width,v.height);
     const e=view.transform.position;
-    const vp=mm(view.projectionMatrix,mm(view.transform.inverse.matrix,trans(mul(S.rig,-1))));
-    render(vp,add([e.x,e.y,e.z],S.rig),t/1000);
+    const Yi=yawM(-S.yaw),unturn=basis(Yi[0],Yi[1],Yi[2],[0,0,0]);
+    const vp=mm(view.projectionMatrix,mm(view.transform.inverse.matrix,mm(unturn,trans(mul(S.rig,-1)))));
+    render(vp,add(rot(yawM(S.yaw),[e.x,e.y,e.z]),S.rig),t/1000);
   }
 }
 async function main(){
@@ -746,7 +894,7 @@ async function main(){
       s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl),depthNear:.03,depthFar:30});
       refSpace=await s.requestReferenceSpace('local-floor');
       refSpace.addEventListener('reset',()=>{S.started=false;S.tut=null});
-      session=s;S.started=false;S.tut=null;lastT=0;
+      session=s;S.yaw=0;S.started=false;S.tut=null;lastT=0;
       s.addEventListener('end',()=>{session=null;audio.suspend()});
       s.requestAnimationFrame(frame);
     }catch(e){msg.textContent='Could not start VR: '+e.message+' (if this page blocks VR, use the itch.io upload instead)'}
