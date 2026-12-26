@@ -10,9 +10,12 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Action | Control |
 |---|---|
 | Move / jump | Push off floor, walls or objects with your hands |
+| Go kart (hop in) | Right trigger drive, left trigger brake and reverse, left stick steer |
 | Snap turn (45°) | Flick the right thumbstick left or right |
 | Item menu | B (right controller) |
-| Pick item | Point right hand, right trigger |
+| Pick category or item | Point right hand, right trigger |
+| Fire gun | Trigger on the hand holding it |
+| Knock over Monki | Grab, punch, shoot, or swing the sword or pillow |
 | Grab / throw any item | Hold grip near it (not the cart you sit in) |
 | Move the cart | Shove or drag it; seated, push off a wall or floor |
 
@@ -37,3 +40,10 @@ Guide: https://developers.meta.com/horizon/documentation/web/pwa-packaging/
 
 ## Tuning (top of game.js)
 `ARM` arm length, `JUMP` and `MAXSPD` jump strength, `SL` / `DROP` ramp size, `EYE` starting eye height.
+
+## Public lobby
+After the tutorial (move, spawn a cart, get in) you join a shared school: classrooms, library, cafeteria, gym and a basement.
+- Needs internet, and a host that allows WebSockets (itch.io or your own site). Claude's page preview blocks it.
+- Player and item positions are relayed through a free public MQTT broker (HiveMQ, with EMQX as backup). No accounts, chat, voice or names.
+- Public brokers have no uptime or security guarantees; anyone who knows the topic can read or send positions. Use your own server before a real release.
+- Change `TOPIC` in game.js to give your game its own lobby.
