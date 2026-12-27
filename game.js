@@ -159,9 +159,6 @@ const PROPS={
       m.box(0,.14,.24,.42,.06,.34,DARK).box(0,.3,.43,.44,.3,.07,DARK).box(0,.25,.53,.34,.16,.12,[.25,.26,.28]);
       for(const s of[-1,1])m.bar([s*.13,.2,.57],[s*.13,.34,.68],.035,STEEL);
       m.bar([0,.12,-.32],[0,.4,-.2],.03,STEEL); // steering column and wheel
-      const P=i=>{const a=i*Math.PI/6;return[Math.cos(a)*.13,.4+Math.sin(a)*.11,-.2+Math.sin(a)*.05]};
-      for(let i=0;i<12;i++)m.bar(P(i),P(i+1),.028,DARK);
-      m.bar(P(0),P(6),.015,STEEL);
       m.box(0,.232,-.47,.09,.012,.14,[.75,.75,.7]);
     }},
 };
@@ -178,7 +175,7 @@ function buttons(){
 }
 
 // ---------- state ----------
-const S={rig:[0,0,0],vel:[0,0,0],hist:[],objs:[],npcs:[],shots:[],started:false,
+const S={rig:[0,0,0],vel:[0,0,0],hist:[],prevA:false,objs:[],npcs:[],shots:[],started:false,
   hands:[0,1].map(()=>({p:null,anchor:null,touch:false,n:[0,1,0],prevTrig:false,prevB:false,draw:[0,-9,0],aim:[0,0,-1],rot:null})),
   menu:{open:false,page:null,pos:[0,0,0],right:[1,0,0],n:[0,0,1],hover:-1},
   step:0,level:'tutorial',spawnAt:[0,-1.2],doneFor:0,lobbyFor:0,yaw:0,turnReady:true,moved:0,cartDist:0,head:[0,EYE,-1.2],fwd:[0,0,-1],tut:null};
@@ -569,8 +566,8 @@ function npcTouch(p){
   let best=null;
   for(const n of allNpcs())for(const[a,b]of[[0,0],[0,1],[1,2],[1,3],[1,4],[9,5],[5,7],[10,6],[6,8],[11,0]]){
     const u=sub(n.p[b],n.p[a]),t=a===b?0:clamp(dot(sub(p,n.p[a]),u)/(dot(u,u)||1),0,1),q=add(n.p[a],mul(u,t));
-    const i=t<.5?a:b,d=len(sub(p,q))-RADII[i];
-    if(!best||d<best.d)best={n,i,d};
+    const i=t<.5?a:b,d=len(sub(p,q))-RADII[i],score=d-(PART[i]&6?.05:0); // arms win ties with the body
+    if(!best||score<best.score)best={n,i,d,score};
   }
   return best;
 }
@@ -580,15 +577,20 @@ function rip(n,part){
   if(n.off&part)return false;
   n.off|=part;n.limp=true;n.still=0;n.rise=null;sfx('rip');return true;
 }
-// yank a held head or arm hard, or hold two bits of one monki and pull them apart
-function checkRip(h,i,speed){
-  const{n,i:k}=h.npc,part=PART[k];
-  if(part&&speed>2.2&&rip(n,part)){haptic(i,1,90);return}
+// yank a held head or arm, or hold two bits of one monki and pull them apart
+function checkRip(h,i,hv,dt){
+  const g=h.npc,{n,i:k}=g,part=PART[k];
+  g.age=(g.age||0)+dt;
+  g.vel=g.vel||[];g.vel.push(hv);if(g.vel.length>4)g.vel.shift();
+  const speed=len(g.vel.reduce(add,[0,0,0]))/g.vel.length;
+  if(part&&g.age>.12&&speed>(part===1?1.6:1.25)&&rip(n,part)){haptic(i,1,90);return}
   const other=S.hands[1-i].npc;
-  if(!other||other.n!==n)return;
-  const loose=part&&!(n.off&part)?part:PART[other.i]&&!(n.off&PART[other.i])?PART[other.i]:0;
-  if(!loose||PART[other.i]===part)return;
-  if(len(sub(h.npc.at,other.at))>len(sub(REST[k],REST[other.i]))+.22&&rip(n,loose)){haptic(0,1,90);haptic(1,1,90)}
+  if(!other||other.n!==n){g.gap=null;return}
+  const can=p=>p&&!(n.off&p)?p:0,piece=can(part)||can(PART[other.i]);
+  if(!piece||PART[other.i]===part)return;
+  const gap=len(sub(g.at,other.at));
+  if(g.gap==null)g.gap=gap; // how far apart the hands were when both took hold
+  if(gap>g.gap+.16&&rip(n,piece)){haptic(0,1,90);haptic(1,1,90)}
 }
 
 // ---------- weapons ----------
@@ -636,7 +638,7 @@ function menuRay(origin,dir){
 const STEPS=[
   ['MOVE AROUND','Plant a hand on the floor and push.','Push down hard to jump.','Right stick: snap turn.'],
   ['SPAWN A SHOPPING CART','Press B, pick Vehicles, then','Shopping Cart. Right trigger selects.'],
-  ['GET INSIDE THE CART','Hop in over the low end','with the red handle.'],
+  ['GET INSIDE THE CART','Hop in over the low end','with the red handle. (A: get out)'],
   ['TUTORIAL COMPLETE','Joining the public lobby...'],
 ];
 // the cart the player is sitting in, if any
@@ -682,6 +684,45 @@ function tutorial(dt){
   if(S.step===3){S.doneFor+=dt;if(S.doneFor>3)enterLobby()}
 }
 
+// hop out beside the vehicle, never into or through a wall
+function eject(v){
+  const c=com(v),inside=(p,pad)=>SOLID.some(b=>[0,1,2].every(k=>p[k]>b.min[k]-pad&&p[k]<b.max[k]+pad));
+  for(const d of[.85,1.1,.7])for(const[x,z]of[[1,0],[-1,0],[0,1],[0,-1],[.8,.8],[-.8,.8],[.8,-.8],[-.8,-.8]]){
+    const q=toWorld(v,[x*d,0,z*d*1.15]),floor=supportY(q[0],q[2],v.p[1]+.3),to=[q[0],floor+EYE+.05,q[2]];
+    if(q[0]<X0+.25||q[0]>X1-.25||q[2]<Z0+.25||q[2]>Z3-.25)continue;
+    if(S.level==='tutorial'&&q[0]>XL-.25&&q[2]>Z1-.25)continue;
+    let ok=!inside(to,.18)&&!inside([to[0],to[1]-.4,to[2]],.19);
+    for(let k=1;ok&&k<8;k++)ok=!inside(add(S.head,mul(sub(to,S.head),k/8)),.02);
+    if(!ok)continue;
+    S.rig=add(S.rig,sub(to,S.head));S.head=to;S.vel=[0,1.2,0];S.hist=[];S.wasPush=false;
+    for(const h of S.hands){h.p=null;h.touch=false;h.obj=null;h.wheel=null}
+    sfx('pat');haptic(1,.7,60);return true;
+  }
+  return false;
+}
+
+// wheel position on the kart, and the angle of the hands around it
+const WHEEL=[0,.4,-.2];
+function turnWheel(k,input,free){
+  let sum=0,count=0;
+  S.hands.forEach((h,i)=>{
+    const c=input.hands[i];
+    if(!c||!c.grip||!free(i)){h.wheel=null;return}
+    const shoulder=add(input.head,add(mul(norm([-input.fwd[2],0,input.fwd[0]]),i?.18:-.18),[0,-.2,0]));
+    const at=add(add(shoulder,mul(sub(c.pos,shoulder),ARM)),S.rig),l=toLocal(k,at),dx=l[0]-WHEEL[0],dy=l[1]-WHEEL[1];
+    if(!h.wheel){
+      if(h.prevGrip||len(sub(l,WHEEL))>.27)return;
+      h.wheel={angle:Math.atan2(dy,dx),x:dx};haptic(i,.5,30);
+    }
+    const now=Math.atan2(dy,dx);
+    if(Math.hypot(dx,dy)>.04){let d=now-h.wheel.angle;sum+=Math.atan2(Math.sin(d),Math.cos(d));count++}
+    h.wheel.angle=now;
+  });
+  if(S.hands.some(h=>h.wheel))k.wheel=clamp((k.wheel||0)+(count?sum/count:0),-1.6,1.6);
+  else k.wheel=(k.wheel||0)*.85; // springs back to straight
+  return Math.abs(k.wheel)<.06?0:clamp(-k.wheel/1.2,-1,1);
+}
+
 // ---------- simulation ----------
 // input: {head:[local], fwd:[dir], hands:[{pos,aim,rot,trigger,b}|null, ...]}  hands[1] = right
 function update(dt,input){
@@ -689,13 +730,19 @@ function update(dt,input){
   S.fwd=input.fwd;
   S.head=add(input.head,S.rig);
   const startRig=[...S.rig];
-  const riding=inCart()||inKart();
+  let riding=inCart()||inKart();
+  const aDown=!!(input.hands[1]&&input.hands[1].a);
+  if(aDown&&!S.prevA&&riding&&!S.menu.open&&eject(riding))riding=null;
+  S.prevA=aDown;
   // go kart controls: right trigger drives, left trigger brakes and reverses, left stick steers
   let drive=null;
   if(riding&&riding.type==='kart'){
     const[lh,rh]=input.hands,free=i=>!S.hands[i].held&&!S.hands[i].npc&&!(i===1&&S.menu.open);
-    drive={gas:(rh&&rh.trigger&&free(1)?1:0)-(lh&&lh.trigger&&free(0)?1:0),steer:Math.abs(input.steer||0)>.12?input.steer:0};
+    const wheel=turnWheel(riding,input,free);
+    drive={gas:(rh&&rh.trigger&&free(1)?1:0)-(lh&&lh.trigger&&free(0)?1:0),steer:Math.abs(input.steer||0)>.12?input.steer:wheel};
   }
+  for(const v of S.objs)if(v.type==='kart'&&v!==riding)v.wheel=(v.wheel||0)*Math.exp(-6*dt);
+  if(!drive)for(const h of S.hands)h.wheel=null;
   const seated=drive&&(drive.gas||Math.abs(riding.speed||0)>.4); // hands cannot push you out while driving
   if(riding)for(const h of S.hands)if(h.held===riding)h.held=null;
   const right=input.hands[1];
@@ -729,6 +776,7 @@ function update(dt,input){
     h.aim=c.aim;h.rot=c.rot;h.shoulder=add(shoulder,S.rig);
     const hv=h.last?mul(sub(c.pos,h.last),1/dt):[0,0,0];h.last=[...c.pos];
     claim(target,(c.grip&&!h.prevGrip)||len(hv)>.25);
+    if(h.wheel&&riding){h.prevGrip=true;h.p=[...target];h.draw=target;h.touch=false;h.prevFire=c.trigger;continue}
     // grab a monki by whatever part is under the hand
     if(c.grip&&!h.prevGrip){
       const t=npcTouch(target);
@@ -738,7 +786,7 @@ function update(dt,input){
       }
     }
     if(h.npc&&(!c.grip||!S.npcs.includes(h.npc.n)))h.npc=null;
-    if(h.npc){h.npc.at=target;checkRip(h,i,len(hv));h.p=[...target];h.draw=target;h.touch=false;continue}
+    if(h.npc){h.npc.at=target;checkRip(h,i,hv,dt);h.p=[...target];h.draw=target;h.touch=false;continue}
     // punch
     if(!h.held){
       const t=npcTouch(target),fist=c.lastPos?mul(sub(c.pos,c.lastPos),1/dt):[0,0,0];
@@ -1135,7 +1183,7 @@ function buildRoom(){
 }
 
 // ---------- rendering ----------
-let builtFor=null,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
+let builtFor=null,wheelMesh,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
 const COMMON=`#version 300 es
 precision highp float;`;
 function shader(vs,fs){
@@ -1177,6 +1225,7 @@ function buildScenery(){
   gl.uniform3fv(prog.lit.u.Ls,new Float32Array(lights));gl.uniform1i(prog.lit.u.nL,L.windows.length);
 }
 function initGL(context){
+
   gl=context;
   prog.lit=shader(`
 layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 c;
@@ -1212,6 +1261,10 @@ in vec2 uv;uniform sampler2D tex;out vec4 o;void main(){o=texture(tex,uv);}`);
   armMesh=meshVao(Mesh().cyl(0,.5,0,.065,1,FUR,8,.048));
   torsoMesh=meshVao(Mesh().box(0,-.36,.1,.36,.26,.22,FUR).box(0,-.36,-.015,.22,.19,.02,SKIN).box(0,-.53,.11,.28,.12,.2,FUR));
   capMesh=meshVao(Mesh().cyl(0,0,0,1,1,[.85,.03,.03],14));
+  {const w=Mesh(),P=i=>[Math.cos(i*Math.PI/8)*.125,Math.sin(i*Math.PI/8)*.125,0];
+    for(let i=0;i<16;i++)w.bar(P(i),P(i+1),.028,DARK);
+    w.bar(P(0),P(8),.016,STEEL).bar([0,0,0],P(12),.016,STEEL).box(0,.125,0,.035,.035,.035,[.7,.06,.04]);
+    wheelMesh=meshVao(w);}
   headMesh=meshVao(Mesh().box(0,0,.01,.2,.2,.2,FUR).box(0,-.035,-.1,.14,.1,.05,SKIN).box(0,.045,-.095,.17,.035,.03,FUR)
     .box(-.042,.018,-.108,.022,.018,.006,DARK).box(.042,.018,-.108,.022,.018,.006,DARK).box(0,.11,.02,.11,.05,.14,FUR));
   quadBuf=vao([-.5,-.5,.5,-.5,.5,.5,-.5,-.5,.5,.5,-.5,.5],[2]);
@@ -1257,6 +1310,11 @@ function paintUI(){
   }
 }
 function drawMesh(m,model){gl.uniformMatrix4fv(prog.lit.u.m,false,model);gl.bindVertexArray(m.a);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+function drawWheel(o){
+  const a=o.wheel||0,x=[1,0,0],y=norm([0,.11,.05]);
+  const X=add(mul(x,Math.cos(a)),mul(y,Math.sin(a))),Y=add(mul(x,-Math.sin(a)),mul(y,Math.cos(a)));
+  drawMesh(wheelMesh,basis(rot(o.R,X),rot(o.R,Y),rot(o.R,cross(X,Y)),toWorld(o,WHEEL)));
+}
 function limb(a,b){
   const d=sub(b,a),l=len(d)||1,y=norm(d),x=norm(cross(y,Math.abs(y[1])>.9?[1,0,0]:[0,1,0]));
   drawMesh(armMesh,basis(x,mul(y,l),cross(x,y),a));
@@ -1290,11 +1348,11 @@ function render(vp,eye,time){
   let u=prog.lit.u;gl.useProgram(prog.lit.p);
   gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.t,time);
   drawMesh(room,IDENT);drawMesh(outside,IDENT);
-  for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p))}
+  for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
   for(const n of allNpcs())drawNpc(n);
   // other players and their items
   if(S.level==='lobby'){
-    for(const o of ghosts())drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));
+    for(const o of ghosts()){drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
     for(const p of NET.peers.values()){
       const bk=norm([-p.f[0],0,-p.f[2]]),side=cross([0,1,0],bk);
       drawMesh(headMesh,basis(side,[0,1,0],bk,p.h));drawMesh(torsoMesh,basis(side,[0,1,0],bk,p.h));
@@ -1459,7 +1517,7 @@ function frame(t,f){
     const p=g.transform.position,a=r.transform.matrix,b=s.gamepad.buttons;
     const aim=[-a[8],-a[9],-a[10]];
     input.hands[i]={pos:[p.x,p.y,p.z],aim,rot:axes(a),lastPos:lastLocal[i],
-      trigger:!!b[0]&&(b[0].pressed||b[0].value>.5),grip:!!b[1]&&(b[1].pressed||b[1].value>.5),b:!!b[5]&&b[5].pressed};
+      trigger:!!b[0]&&(b[0].pressed||b[0].value>.5),grip:!!b[1]&&(b[1].pressed||b[1].value>.5),b:!!b[5]&&b[5].pressed,a:!!b[4]&&b[4].pressed};
     lastLocal[i]=[p.x,p.y,p.z];
   }
   const pad=sources.find(s=>s.handedness==='right'&&s.gamepad),stick=pad&&pad.gamepad.axes&&pad.gamepad.axes.length>2?pad.gamepad.axes[2]:0;
