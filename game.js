@@ -123,7 +123,7 @@ const PROPS={
       for(const s of[-1,1]){m.bar([s*.4,.64,.65],[s*.44,.62,.56],.03,CHROME);m.box(s*.445,.64,.65,.03,.06,.06,RED)}
     }},
   box:{name:'Box',hx:.24,hz:.24,h:.44,col:[[0,.22,0,.24,.22,.24]],
-    draw(m){m.box(0,.22,0,.48,.44,.48,CARD);m.box(0,.442,0,.09,.006,.48,[.55,.45,.28])}},
+    draw(m){m.box(0,.22,0,.48,.44,.48,CARD);m.box(0,.4397,0,.09,.001,.48,[.55,.45,.28])}},
   chair:{name:'Chair',hx:.23,hz:.23,h:.86,col:[[0,.22,0,.23,.22,.23],[0,.65,.2,.23,.21,.03]],
     draw(m){for(const x of[-.19,.19]){for(const z of[-.19,.19])m.box(x,.21,z,.035,.42,.035,STEEL);m.box(x,.64,.2,.035,.44,.035,STEEL)}
       m.box(0,.43,0,.46,.035,.46,WOOD);m.box(0,.72,.2,.44,.2,.03,WOOD)}},
@@ -162,6 +162,12 @@ const PROPS={
       m.box(0,.232,-.47,.09,.012,.14,[.75,.75,.7]);
     }},
 };
+// solid parts of each shape: [centre x,y,z, half x,y,z]. Gaps between them are really empty.
+PROPS.chair.parts=[[0,.43,0,.23,.018,.23],...[-.19,.19].flatMap(x=>[[x,.206,-.19,.018,.206,.018],[x,.206,.19,.018,.206,.018],[x,.654,.2,.018,.206,.018]]),[0,.72,.2,.22,.1,.018]];
+PROPS.sword.parts=[[0,.025,-.125,.028,.008,.355],[0,.025,.23,.11,.018,.022],[0,.025,.365,.018,.018,.113],[0,.025,.475,.03,.025,.025]];
+PROPS.gun.parts=[[0,.137,-.02,.026,.034,.14],[0,.055,.085,.023,.055,.03],[0,.085,.028,.008,.022,.028]];
+PROPS.pillow.round=true;PROPS.pillow.hx=.25;PROPS.pillow.hz=.17;
+const partsOf=type=>PROPS[type].parts||(wheeled({type})?PROPS[type].col:[[0,PROPS[type].h/2,0,PROPS[type].hx,PROPS[type].h/2,PROPS[type].hz]]);
 const ORDER=['cart','box','chair','barrel','trash','gun','sword','pillow','cushion','book','apple','kart'];
 const wheeled=o=>o.type==='cart'||o.type==='kart';
 // spawnable, but not a rigid item: it lives in S.npcs
@@ -279,7 +285,11 @@ function points(type){
     out.push([0,h,0],[0,-h,0]);
   }else if(d.round){
     for(const y of[-1,-.7,-.3,0,.3,.7,1])for(let i=0;i<(Math.abs(y)===1?1:12);i++){const a=i*Math.PI/6,q=Math.sqrt(1-y*y);out.push([Math.cos(a)*q*d.hx,y*h,Math.sin(a)*q*d.hz])}
-  }else for(const x of[-d.hx,0,d.hx])for(const y of[-h,0,h])for(const z of[-d.hz,0,d.hz])if(x||y||z)out.push([x,y,z]);
+  }else for(const[cx,cy,cz,ex,ey,ez]of partsOf(type)){ // points all over the surface of every part
+    const axis=(c,e)=>{const n=Math.max(1,Math.ceil(2*e/.12));return Array.from({length:n+1},(_,i)=>c-e+2*e*i/n)};
+    const X=axis(cx,ex),Y=axis(cy,ey),Z=axis(cz,ez),end=(a,i)=>i===0||i===a.length-1;
+    X.forEach((x,i)=>Y.forEach((y,j)=>Z.forEach((z,k)=>{if(end(X,i)||end(Y,j)||end(Z,k))out.push([x,y-h,z])})));
+  }
   return POINTS[type]=out;
 }
 // every penetration of object o: {x:point, n:normal, d:depth, q:other object}
@@ -292,10 +302,24 @@ function contacts(o){
     if(x[1]<gy){const up=x[2]>Z2&&x[2]<ZB?norm([0,1,K]):[0,1,0];list.push({x,n:up,d:(gy-x[1])*up[1]})}
     for(const b of walls_){const p=[...x],n=pushOut(p,.001,b);if(n)list.push({x,n,d:len(sub(p,x))})}
     for(const q of near){
-      const l=inv(q.R,sub(x,com(q))),h=half(q);
+      const l=inv(q.R,sub(x,com(q))),h=half(q),D=PROPS[q.type];
       if(Math.abs(l[0])>=h[0]||Math.abs(l[1])>=h[1]||Math.abs(l[2])>=h[2])continue;
-      let ax=0,best=1e9;for(let i=0;i<3;i++){const m=h[i]-Math.abs(l[i]);if(m<best){best=m;ax=i}}
-      list.push({x,n:mul(q.R[ax],Math.sign(l[ax])||1),d:best,q});
+      if(D.round||q.type==='barrel'||q.type==='trash'){ // curved sides, so nothing rests on invisible corners
+        const ball=D.round,u=[l[0]/h[0],ball?l[1]/h[1]:0,l[2]/h[2]],k=len(u);
+        if(k>=1)continue;
+        const side=(1-k)*Math.min(h[0],h[2]),cap=h[1]-Math.abs(l[1]);
+        if(!ball&&cap<side)list.push({x,n:mul(q.R[1],Math.sign(l[1])||1),d:cap,q});
+        else list.push({x,n:norm(rot(q.R,[u[0]/h[0],ball?u[1]/h[1]:0,u[2]/h[2]])),d:Math.min(side,.05),q});
+        continue;
+      }
+      for(const[cx,cy,cz,ex,ey,ez]of partsOf(q.type)){
+        const p=[l[0]-cx,l[1]+h[1]-cy,l[2]-cz],e=[ex,ey,ez];
+        if(Math.abs(p[0])>=ex||Math.abs(p[1])>=ey||Math.abs(p[2])>=ez)continue;
+        let ax=0,best=1e9;for(let i=0;i<3;i++){const m=e[i]-Math.abs(p[i]);if(m<best){best=m;ax=i}}
+        let side=Math.sign(p[ax])||1;
+        if(e[ax]<.05){const m=inv(q.R,sub(c,com(q))),at=m[ax]+(ax===1?h[1]:0)-[cx,cy,cz][ax];side=Math.sign(at)||1;best=e[ax]-side*p[ax]} // thin part: stay on the side you came from
+        list.push({x,n:mul(q.R[ax],side),d:best,q});break;
+      }
     }
   }
   return list;
@@ -312,7 +336,7 @@ function depenetrate(o,list){
   let c=com(o);const done=[];
   for(const k of[...list].sort((a,b)=>b.d-a.d)){
     const rest=k.d-done.reduce((m,p)=>Math.max(m,p.d*dot(p.n,k.n)),0);
-    if(rest>.001){const share=k.q&&!wheeled(k.q)?.5:1;c=add(c,mul(k.n,rest*share*.8));done.push(k)}
+    if(rest>.001){const share=k.q&&!wheeled(k.q)&&!(k.q.asleep>.6)?.5:1;c=add(c,mul(k.n,rest*share*.8));done.push(k)}
   }
   setCom(o,c);
 }
@@ -326,12 +350,14 @@ function stepBody(o,dt){
     const q=k.q,rv=sub(k.x,cm);
     let vp=add(o.v,cross(o.w,rv));
     const r2=q?sub(k.x,com(q)):null;
-    if(q)vp=sub(vp,add(q.v,cross(q.w,r2)));
+    const still=q&&!wheeled(q)&&q.asleep>.6; // something at rest counts as solid until it is hit hard
+    if(q&&!still)vp=sub(vp,add(q.v,cross(q.w,r2)));
     const vn=dot(vp,k.n);if(vn>=0)continue;
-    const share=q&&!wheeled(q);
+    if(still&&vn<-.9){wake(q);q.v=[0,0,0];q.w=[0,0,0]}
+    const share=q&&!wheeled(q)&&!(q.asleep>.6);
     const impulse=(dir,j)=>{
       o.v=add(o.v,mul(dir,j));o.w=add(o.w,mul(cross(rv,dir),j/I));
-      if(share){q.v=sub(q.v,mul(dir,j*.7));q.w=sub(q.w,mul(cross(r2,dir),j*.7/inertia(q)));if(Math.abs(vn)>.3)wake(q)}
+      if(share){q.v=sub(q.v,mul(dir,j*.7));q.w=sub(q.w,mul(cross(r2,dir),j*.7/inertia(q)));}
     };
     const rn=cross(rv,k.n),j=-(1+(vn<-1.2?.25:0))*vn/(1+dot(rn,rn)/I);
     impulse(k.n,j);
@@ -414,7 +440,9 @@ function shove(o,x,dv){
     o.v=add(o.v,mul(dv,.7));o.w=add(o.w,mul(cross(rv,dv),.35/inertia(o)));
   }
 }
-const nearest=(o,p)=>{ori(o);const h=half(o),c=com(o),l=inv(o.R,sub(p,c));return add(c,rot(o.R,l.map((v,i)=>clamp(v,-h[i],h[i]))))};
+const nearest=(o,p)=>{ori(o);const l=toLocal(o,p);let best,bd=1e9;
+  for(const[x,y,z,ex,ey,ez]of partsOf(o.type)){const q=[clamp(l[0],x-ex,x+ex),clamp(l[1],y-ey,y+ey),clamp(l[2],z-ez,z+ez)],d=len(sub(q,l));if(d<bd){bd=d;best=q}}
+  return toWorld(o,best)};
 // a held object follows the hand, position and rotation
 function carry(o,h,target,rotH,dt){
   const before=com(o),Rb=o.R;
@@ -723,6 +751,53 @@ function turnWheel(k,input,free){
   return Math.abs(k.wheel)<.06?0:clamp(-k.wheel/1.2,-1,1);
 }
 
+// is world point p inside the body of vehicle v?
+function inVehicle(v,p,pad){
+  const l=toLocal(v,p),d=PROPS[v.type];
+  return Math.abs(l[0])<d.hx+pad&&l[1]>-.05&&l[1]<d.h+.1&&Math.abs(l[2])<d.hz+pad;
+}
+function impacts(dt){
+  const held=o=>S.hands.some(h=>h.held===o);
+  const pts=o=>{const c=com(o);return[c,...points(o.type).map(a=>add(c,rot(o.R,a)))]};
+  const rouse=o=>{for(const q of S.objs)if(!wheeled(q)&&len(sub(com(q),com(o)))<.8)wake(q)};
+  for(const n of S.npcs)if(n.cool>0)n.cool-=dt;
+  for(const v of S.objs){
+    if(!wheeled(v))continue;
+    ori(v);const s=Math.hypot(v.v[0],v.v[2]);if(s<.2)continue;
+    for(const o of S.objs){
+      if(o===v||held(o)||o.hit>0)continue;
+      ori(o);if(len(sub(com(o),com(v)))>1.8)continue;
+      if(v.type==='cart'&&!wheeled(o)){const l=toLocal(v,com(o));if(Math.abs(l[0])<.44&&Math.abs(l[2])<.6&&l[1]>.28&&l[1]<1.1){wake(o);continue}} // cargo
+      if(!(wheeled(o)?pts(v).some(p=>inVehicle(o,p,0)):pts(o).some(p=>inVehicle(v,p,.03))))continue;
+      const away=sub(com(o),com(v)),n=norm([away[0],0,away[2]]);
+      if(dot(n,v.v)<=0)continue;
+      if(wheeled(o)){o.v=[v.v[0]*.9,o.v[1],v.v[2]*.9];o.pushed=true;v.v[0]*=.5;v.v[2]*=.5}
+      else{
+        o.v=[v.v[0]*1.25+n[0]*.6,.6+s*.45,v.v[2]*1.25+n[2]*.6];o.w=mul(cross([0,1,0],v.v),2);
+        for(let k=0;k<12&&pts(o).some(p=>inVehicle(v,p,0));k++)o.p=add(o.p,mul(n,.04));
+        rouse(o);v.v[0]*=.93;v.v[2]*=.93;
+      }
+      o.hit=.25;sfx('bump');if((inCart()||inKart())===v)haptic(1,.5,40);
+    }
+    if(s>.5)for(const n of allNpcs()){
+      if(n.cool>0)continue;
+      const i=n.p.findIndex(p=>inVehicle(v,p,.05));if(i<0)continue;
+      hitNpc(n,i,[v.v[0]*1.3,1+s*.4,v.v[2]*1.3],dt).cool=.5;sfx('punch');
+    }
+  }
+  for(const o of S.objs){
+    if(o.hit>0)o.hit-=dt;
+    if(wheeled(o))continue;
+    const s=len(o.v);
+    if(held(o)){ // waving something into a resting thing knocks it loose
+      if(s>.2){const a=aabb(o);for(const q of S.objs)if(q!==o&&!wheeled(q)&&overlap(a,aabb(q)))wake(q)}
+    }else if(s>2.2&&!(o.hit>0))for(const n of allNpcs()){
+      const i=n.p.findIndex((p,j)=>len(sub(p,nearest(o,p)))<RADII[j]);if(i<0||n.cool>0)continue;
+      hitNpc(n,i,mul(o.v,.8),dt).cool=.5;o.v=mul(o.v,.4);o.hit=.25;sfx('punch');break;
+    }
+  }
+}
+
 // ---------- simulation ----------
 // input: {head:[local], fwd:[dir], hands:[{pos,aim,rot,trigger,b}|null, ...]}  hands[1] = right
 function update(dt,input){
@@ -786,9 +861,11 @@ function update(dt,input){
       }
     }
     if(h.npc&&(!c.grip||!S.npcs.includes(h.npc.n)))h.npc=null;
-    if(h.npc){h.npc.at=target;checkRip(h,i,hv,dt);h.p=[...target];h.draw=target;h.touch=false;continue}
+    if(h.npc){h.npc.at=target;
+      if(c.trigger&&!h.prevFire&&PART[h.npc.i]&&rip(h.npc.n,PART[h.npc.i]))haptic(i,1,90); // trigger tears it off
+      else checkRip(h,i,hv,dt)}
     // punch
-    if(!h.held){
+    if(!h.held&&!h.npc){
       const t=npcTouch(target),fist=c.lastPos?mul(sub(c.pos,c.lastPos),1/dt):[0,0,0];
       if(t&&t.d<HAND_R){
         if(!h.punching&&len(fist)>1.1){hitNpc(t.n,t.i,add(mul(fist,1.6),[0,.6,0]),dt);sfx('punch');haptic(i,.9,60);h.punching=true}
@@ -810,17 +887,16 @@ function update(dt,input){
           const a=W.tilt||0;h.rel=[[1,0,0],[0,Math.cos(a),-Math.sin(a)],[0,Math.sin(a),Math.cos(a)]];
           h.off=mul(rot(h.rel,W.grip),-1);best.tips=null;
         }
+        for(const q of S.objs)if(len(sub(com(q),com(best)))<1.2)wake(q); // things stacked on it must fall
         haptic(i,.6,40);sfx('pat');list=solids();
       }
     }
     h.prevGrip=!!c.grip;
     if(h.held&&(!c.grip||!S.objs.includes(h.held))){release(h.held);h.held=null;list=solids()}
     const pull=c.trigger&&!h.prevFire;h.prevFire=c.trigger;
-    if(h.held){carry(h.held,h,target,c.rot,dt);
-      if(h.held.type==='gun'&&pull&&!S.menu.open){fire(h.held);haptic(i,.8,50)}
-      swing(h.held,dt);h.p=[...target];h.draw=target;h.touch=false;continue}
+    if(h.held&&h.held.type==='gun'&&pull&&!S.menu.open){fire(h.held);haptic(i,.8,50)}
     // hands push the cart and loose things
-    for(const o of S.objs){
+    for(const o of(h.held||h.npc?[]:S.objs)){
       if(o===riding||o.noPush>0||S.hands.some(g=>g.held===o))continue;
       const q=nearest(o,target),touching=len(sub(target,q))<HAND_R+.05;
       if(touching&&Math.hypot(hv[0],hv[1],hv[2])>.2&&dot(hv,sub(com(o),target))>0){
@@ -896,6 +972,13 @@ function update(dt,input){
     if(grounded){S.vel[0]*=Math.exp(-18*dt);S.vel[2]*=Math.exp(-18*dt);if(Math.hypot(S.vel[0],S.vel[2])<.15)S.vel[0]=S.vel[2]=0}
   }
   S.moved+=Math.hypot(S.rig[0]-startRig[0],S.rig[2]-startRig[2]);
+  // held things follow the hand to where it ended up, after it pushed off whatever it touched
+  S.hands.forEach((h,i)=>{
+    const c=input.hands[i];if(!c||!(h.held||h.npc))return;
+    const at=h.touch?[...h.p]:add(h.p,sub(S.rig,startRig));h.draw=at;
+    if(h.npc)h.npc.at=at;
+    if(h.held){carry(h.held,h,at,c.rot,dt);swing(h.held,dt)}
+  });
 
   for(const o of[...S.objs]){
     ori(o);if(o.noPush>0)o.noPush-=dt;
@@ -918,7 +1001,10 @@ function update(dt,input){
       if(o.p[1]<-DROP-4||o.p.some(v=>!isFinite(v)))S.objs.splice(S.objs.indexOf(o),1);
     }
   }
+  impacts(dt);
   for(const n of S.npcs)stepNpc(n,dt);
+  // in the lobby, driving into another player's item takes it over so it can be knocked about
+  if(riding&&Math.hypot(riding.v[0],riding.v[2])>.5)for(const x of[-.3,0,.3])claim(toWorld(riding,[x,.2,(dot(rot(riding.R,[0,0,-1]),riding.v)>0?-1:1)*(PROPS[riding.type].hz+.05)]),true);
   for(const o of S.objs)if(o.cool>0)o.cool-=dt;
   S.shots=S.shots.filter(q=>(q.t-=dt)>0);
   S.head=add(input.head,S.rig);
@@ -946,10 +1032,50 @@ function buildLobbyData(){
     piece(cur,to,yb,H);
   };
   const door=(c,w=2,y=0)=>({c,w,y0:y,y1:y+2.4}), open=(c,w,y=0)=>({c,w,y0:y,y1:H}), win=(c,out,y=.9)=>({c,w:2,y0:y,y1:y+1.3,out});
-  solid(-12.3,-.3,-22.3,12.3,0,4);solid(-10.3,D-.3,16,10.3,D,28.3);solid(-12.3,H,-22.3,12.3,H+.3,28.3,[.14,.15,.15]);
-  wall(1,-12.15,-22.3,4,[win(-18,-1),win(-11,-1),win(-5,-1),win(1,-1)]);
-  wall(1,12.15,-22.3,4,[win(-18,1),win(-9.5,1),win(0,1)]);
-  wall(0,-22.15,-12,12,[win(-6,-1),win(0,-1),win(6,-1)]);
+  solid(-34.3,-.3,-46.3,34.3,0,4);solid(-10.3,D-.3,16,10.3,D,28.3);
+  solid(-34.3,H,-46.3,34.3,H+.3,4.3,[.14,.15,.15]);solid(-10.3,H,4.3,10.3,H+.3,28.3,[.14,.15,.15]);
+  wall(1,-12.15,-22.3,4,[door(-11),door(1)]);
+  wall(1,12.15,-22.3,4,[door(-6.2,1.8),door(1)]);
+  wall(0,-22.15,-12,12,[door(-6.5,2.6),door(6.5,2.6)]);
+  // outer walls
+  const every=(from,to,step,out)=>{const l=[];for(let c=from;c<=to;c+=step)l.push(win(c,out));return l};
+  wall(1,-34.15,-46.3,4,every(-40,0,8,-1));wall(1,34.15,-46.3,4,every(-40,0,8,1));
+  wall(0,-46.15,-34,34,every(-27,27,9,-1));
+  wall(0,4.15,-34,-12,every(-29,-17,6,1));wall(0,4.15,12,34,every(17,29,6,1));
+  // long corridors with classrooms off them
+  for(const s of[-1,1]){
+    wall(1,s*18,-46,4,[door(-40),door(-28),door(-16),door(-3)]);
+    for(const z of[-34,-22,-10])wall(0,z,s<0?-34:18,s<0?-18:34,[door(s*26,2.6)]);
+    for(let z=-44;z<0;z+=6)if(![-40,-28,-16].some(d=>Math.abs(d-z-.5)<2.2)){
+      const x=s*17.68;solid(x-.17,0,z,x+.17,1.9,z+1.5,METAL);
+      deco.push([x-s*.172,1.5,z+.75,.006,.5,.02,DARK]);
+    }
+  }
+  const table=(x,z,w,d,h=.72,col=WOOD_)=>{solid(x-w/2,h-.06,z-d/2,x+w/2,h,z+d/2,col);
+    for(const dx of[-1,1])for(const dz of[-1,1])deco.push([x+dx*(w/2-.06),(h-.06)/2,z+dz*(d/2-.06),.05,h-.06,.05,STEEL])};
+  // science labs
+  for(const x of[-30,-26,-22])for(const z of[-42,-38]){table(x,z,2.2,.9,.8,[.12,.13,.14]);deco.push([x-.5,.9,z,.12,.2,.12,[.1,.35,.25]],[x+.4,.86,z+.1,.1,.12,.1,[.4,.15,.3]])}
+  // computer room
+  for(const x of[-31,-28,-24,-21])for(const z of[-31,-28,-25]){table(x,z,1.1,.6);deco.push([x,.98,z-.1,.5,.36,.05,DARK],[x,.98,z-.07,.44,.3,.005,[.03,.12,.14]],[x,.76,z+.1,.4,.02,.14,DARK])}
+  // art room
+  for(const x of[-29,-23])for(const z of[-19,-14]){table(x,z,2,1.2);for(let i=0;i<4;i++)deco.push([x-.6+i*.4,.77,z,.09,.11,.09,[[.5,.1,.08],[.1,.3,.5],[.5,.4,.1],[.15,.4,.15]][i]])}
+  // nurse's office
+  for(const x of[-31,-27,-23])for(const z of[-6,-.5]){solid(x-.55,0,z-1,x+.55,.45,z+1,[.3,.32,.34]);deco.push([x,.52,z-.7,.8,.13,.45,[.45,.46,.48]])}
+  // music room
+  for(const x of[22,25,28,31])for(const z of[-41,-38])deco.push([x,.5,z,.04,1,.04,STEEL],[x,1.05,z,.5,.35,.04,DARK]);
+  solid(20,0,-45,23,1,-43.6,[.08,.05,.04]);
+  for(const x of[27,29,31])solid(x-.4,0,-44.5,x+.4,.6,-43.7,[.35,.06,.05]);
+  // locker room
+  for(const z of[-31,-28,-25]){solid(21,0,z-.3,31,1.9,z+.3,METAL);for(let x=21.5;x<31;x+=.7)deco.push([x,1.4,z+.302,.02,.6,.006,DARK],[x,1.4,z-.302,.02,.6,.006,DARK]);
+    solid(22,0,z+1,30,.4,z+1.4,WOOD_)}
+  // staff room
+  for(const x of[23,29]){table(x,-16,2.4,1.4);solid(x-1.2,0,-20.6,x+1.2,.5,-19.8,[.22,.1,.1]);solid(x-1.2,.5,-20.6,x+1.2,1,-20.3,[.22,.1,.1])}
+  // old classroom
+  for(const x of[21,24,27,30])for(const z of[-6.5,-3.5,-.5])table(x,z,.8,.55);
+  // auditorium: stage and rows of seats with an aisle
+  solid(-10,0,-46,10,.7,-41,WOOD_);solid(-2,0,-41,2,.35,-40.4,WOOD_);
+  deco.push([0,2.4,-45.95,14,2,.05,[.25,.03,.03]]);
+  for(let z=-37;z<=-27;z+=2)for(const x of[-7,7]){solid(x-4.5,0,z-.25,x+4.5,.42,z+.25,[.2,.05,.05]);solid(x-4.5,.42,z+.17,x+4.5,.9,z+.25,[.2,.05,.05])}
   wall(0,4.15,-12,12,[open(0,4)]);
   wall(0,-14,-12,12,[door(-7),door(0,3.6),door(7)]);
   wall(1,-2,-14,4,[door(-11),door(-5),door(1)]);
@@ -987,7 +1113,7 @@ function buildLobbyData(){
   }
   // basement storage
   for(const[x,z,h]of[[-7,19,1],[-6,19,.5],[-7,20,.5],[6,24,1.4],[7.2,24,.7],[5,18.5,.6],[-3,25,.8],[2,21,.45]])solid(x-.5,D,z-.5,x+.5,D+h,z+.5,[.36,.26,.15]);
-  return{H,X0:-12,X1:12,Z0:-22,Z2:4,ZB:16,Z3:28,STATIC:walls,ramp:[-2,2],windows,deco};
+  return{H,X0:-34,X1:34,Z0:-46,Z2:4,ZB:16,Z3:28,STATIC:walls,ramp:[-2,2],windows,deco};
 }
 const LOBBY=buildLobbyData();
 let L=TUTORIAL;
@@ -1105,7 +1231,7 @@ function buildLobby(){
   const m=Mesh(),LOW=[.19,.26,.24],FLOOR=[.20,.18,.16],TRIM=[.14,.11,.08];
   const tiles=(x0,x1,z0,z1,y)=>{for(let x=x0,i=0;x<x1-.01;x+=1,i++)for(let z=z0,j=0;z<z1-.01;z+=1,j++)
     m.box((x+Math.min(x+1,x1))/2,y-.02,(z+Math.min(z+1,z1))/2,Math.min(1,x1-x)-.012,.04,Math.min(1,z1-z)-.012,mul(FLOOR,(i+j)&1?1:.72))};
-  tiles(-12,12,-22,4,0);tiles(-10,10,16,28,LOBBY.STATIC[1].max[1]);
+  tiles(-34,34,-46,4,0);tiles(-10,10,16,28,LOBBY.STATIC[1].max[1]);
   const up=norm([0,1,K]);
   for(let z=Z2,j=0;z<ZB-.01;z+=.5,j++){const a=groundY(z),b=groundY(z+.49),col=mul(FLOOR,j&1?1:.7);
     m.tri([[-2,a,z],[2,a,z],[2,b,z+.49],[-2,a,z],[2,b,z+.49],[-2,b,z+.49]],up,col)}
@@ -1125,7 +1251,7 @@ function buildLobby(){
     for(const a of[w.c-w.w/2,w.c,w.c+w.w/2])b(a,(w.y0+w.y1)/2,.05,w.y1-w.y0);
   }
   let q=11;const rnd=()=>(q=(q*16807)%2147483647)/2147483647;
-  for(let i=0;i<260;i++)m.box(-11.8+rnd()*23.6,.003+rnd()*.003,-21.8+rnd()*25.6,.08+rnd()*.14,.002,.06+rnd()*.18,[.33,.32,.27]);
+  for(let i=0;i<900;i++)m.box(-33.6+rnd()*67.2,.003+rnd()*.003,-45.6+rnd()*49.4,.08+rnd()*.14,.002,.06+rnd()*.18,[.33,.32,.27]);
   return m;
 }
 function buildRoom(){
@@ -1183,7 +1309,7 @@ function buildRoom(){
 }
 
 // ---------- rendering ----------
-let builtFor=null,wheelMesh,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
+let lights=[],builtFor=null,wheelMesh,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
 const COMMON=`#version 300 es
 precision highp float;`;
 function shader(vs,fs){
@@ -1214,15 +1340,13 @@ function buildScenery(){
   for(const w of L.windows){
     const at=w.at+w.out*1.1,cy=(w.y0+w.y1)/2;
     w.axis?sky.box(at,cy,w.c,.05,w.y1-w.y0+3,w.w+5,[.10,.16,.34]):sky.box(w.c,cy,at,w.w+5,w.y1-w.y0+3,.05,[.10,.16,.34]);
-    for(let i=0;i<(L===LOBBY?130:320);i++){
+    for(let i=0;i<(L===LOBBY?70:320);i++){
       const a=w.c+(Math.random()-.5)*(w.w+1),o=w.at+w.out*(.3+Math.random()*.6),y=Math.random()*2.4,q=Math.random();
       const v=w.axis?[o,y,a,q,w.y0-.9]:[a,y,o,q,w.y0-.9];rain.push(...v,...v);
     }
   }
   outside=meshVao(sky);rainBuf=vao(rain,[4,1]);
-  gl.useProgram(prog.lit.p);
-  const lights=L.windows.flatMap(w=>{const i=w.at-w.out*.35,y=(w.y0+w.y1)/2+.15;return w.axis?[i,y,w.c]:[w.c,y,i]});
-  gl.uniform3fv(prog.lit.u.Ls,new Float32Array(lights));gl.uniform1i(prog.lit.u.nL,L.windows.length);
+  lights=L.windows.map(w=>{const i=w.at-w.out*.35,y=(w.y0+w.y1)/2+.15;return w.axis?[i,y,w.c]:[w.c,y,i]});
 }
 function initGL(context){
 
@@ -1297,7 +1421,7 @@ function paintUI(){
   const k=S.menu.page+':'+S.menu.hover;
   if(S.menu.open&&menuKey!==k){
     menuKey=k;const{g,c}=menuTex,q=c.width/MW;
-    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText('SPAWN MENU',c.width/2,58);
+    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText('SPAWN MENU  v14',c.width/2,58);
     g.fillStyle='#40568a';g.fillRect(30,(MH/2-.115)*q,c.width-60,4);
     buttons().forEach((b,i)=>{
       const x=(b.x+MW/2)*q,y=(MH/2-b.y)*q,w=b.w*q,h=b.h*q;
@@ -1347,6 +1471,8 @@ function render(vp,eye,time){
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
   let u=prog.lit.u;gl.useProgram(prog.lit.p);
   gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.t,time);
+  const near=[...lights].sort((a,b)=>len(sub(a,S.head))-len(sub(b,S.head))).slice(0,14);
+  gl.uniform3fv(u.Ls,new Float32Array(near.flat()));gl.uniform1i(u.nL,near.length);
   drawMesh(room,IDENT);drawMesh(outside,IDENT);
   for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
   for(const n of allNpcs())drawNpc(n);
@@ -1555,7 +1681,7 @@ async function main(){
       const canvas=document.getElementById('c');
       if(!gl)initGL(canvas.getContext('webgl2',{xrCompatible:true,antialias:true}));
       await gl.makeXRCompatible();
-      s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl),depthNear:.03,depthFar:60});
+      s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl),depthNear:.03,depthFar:110});
       refSpace=await s.requestReferenceSpace('local-floor');
       refSpace.addEventListener('reset',()=>{S.started=false;S.tut=null});
       session=s;S.yaw=0;S.started=false;S.tut=null;lastT=0;
