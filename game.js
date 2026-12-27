@@ -143,6 +143,14 @@ const PROPS={
     draw(m){m.ball(0,.09,0,.23,.09,.23,[.4,.12,.16],24);m.ball(0,.17,0,.035,.015,.035,[.25,.06,.09])}},
   book:{name:'Book',hx:.11,hz:.15,h:.06,col:[[0,.03,0,.11,.03,.15]],
     draw(m){m.box(0,.03,0,.2,.042,.28,[.6,.57,.45]).box(0,.055,0,.22,.01,.3,[.1,.18,.4]).box(0,.005,0,.22,.01,.3,[.1,.18,.4]).box(-.105,.03,0,.012,.06,.3,[.1,.18,.4]).box(.02,.061,-.06,.12,.002,.04,[.55,.45,.2])}},
+  flashlight:{name:'Flashlight',hx:.04,hz:.12,h:.08,col:[[0,.04,0,.04,.04,.12]],grip:[0,-.04,.04],
+    draw(m){const ring=(z,r_,i)=>[Math.cos(i*Math.PI/6)*r_,.04+Math.sin(i*Math.PI/6)*r_,z];
+      const tube=(z0,z1,r_,col)=>{for(let i=0;i<12;i++){const n=norm([Math.cos((i+.5)*Math.PI/6),Math.sin((i+.5)*Math.PI/6),0]);
+        m.tri([ring(z0,r_,i),ring(z1,r_,i),ring(z1,r_,i+1),ring(z0,r_,i),ring(z1,r_,i+1),ring(z0,r_,i+1)],n,col);
+        m.tri([[0,.04,z0],ring(z0,r_,i),ring(z0,r_,i+1)],[0,0,-1],col);m.tri([[0,.04,z1],ring(z1,r_,i),ring(z1,r_,i+1)],[0,0,1],col)}};
+      tube(-.06,.12,.026,[.12,.12,.14]);tube(-.12,-.06,.04,[.35,.36,.4]);
+      m.box(0,.068,.02,.016,.008,.03,[.6,.07,.05]);
+    }},
   apple:{name:'Apple',hx:.065,hz:.065,h:.13,round:true,col:[[0,.065,0,.065,.065,.065]],
     draw(m){m.ball(0,.062,0,.065,.062,.065,[.65,.07,.05]);m.box(0,.133,0,.009,.03,.009,[.2,.12,.05]);m.ball(.022,.136,0,.024,.005,.012,[.12,.35,.08])}},
   kart:{name:'Go Kart',hx:.42,hz:.6,h:.46,col:[[0,.08,0,.38,.04,.58],[0,.28,.42,.24,.16,.04],[-.36,.16,.04,.06,.05,.28],[.36,.16,.04,.06,.05,.28],[0,.16,-.5,.26,.06,.08]],
@@ -168,11 +176,11 @@ PROPS.sword.parts=[[0,.025,-.125,.028,.008,.355],[0,.025,.23,.11,.018,.022],[0,.
 PROPS.gun.parts=[[0,.137,-.02,.026,.034,.14],[0,.055,.085,.023,.055,.03],[0,.085,.028,.008,.022,.028]];
 PROPS.pillow.round=true;PROPS.pillow.hx=.25;PROPS.pillow.hz=.17;
 const partsOf=type=>PROPS[type].parts||(wheeled({type})?PROPS[type].col:[[0,PROPS[type].h/2,0,PROPS[type].hx,PROPS[type].h/2,PROPS[type].hz]]);
-const ORDER=['cart','box','chair','barrel','trash','gun','sword','pillow','cushion','book','apple','kart'];
+const ORDER=['cart','box','chair','barrel','trash','gun','sword','pillow','cushion','book','apple','kart','flashlight'];
 const wheeled=o=>o.type==='cart'||o.type==='kart';
 // spawnable, but not a rigid item: it lives in S.npcs
 PROPS.monki={name:'Monki',hx:.35,hz:.25,h:1,col:[]};
-const CATS=[['Weapons',['gun','sword','pillow']],['Props',['cushion','box','chair','book','apple','barrel','trash']],['Vehicles',['cart','kart']],['NPCs',['monki']]];
+const CATS=[['Weapons',['gun','sword','pillow']],['Props',['flashlight','cushion','box','chair','book','apple','barrel','trash']],['Vehicles',['cart','kart']],['NPCs',['monki']]];
 // every clickable button: centre x,y and size in metres on the menu. Categories on top, items below.
 function buttons(){
   const out=CATS.map((c,i)=>({cat:i,label:c[0],x:-.36+i*.24,y:.175,w:.225,h:.09}));
@@ -383,9 +391,9 @@ function stepCart(o,dt,drive){
     let v=o.v[0]*fx+o.v[2]*fz; // tyres grip: no sideways sliding
     if(o.ground){
       const gas=drive?drive.gas:0;
-      if(gas)v+=gas*(gas*v<0?6:2.8)*dt;else v*=Math.exp(-1.2*dt);
+      if(gas)v+=gas*(gas*v<0?10:5)*dt;else v*=Math.exp(-1.2*dt);
       if(o.p[2]>Z2&&o.p[2]<ZB)v+=GRAV*K*.45*fz*dt;
-      v=clamp(v,-1.8,4.5);if(!gas&&Math.abs(v)<.06&&!(o.p[2]>Z2&&o.p[2]<ZB))v=0;
+      v=clamp(v,-2.8,8);if(!gas&&Math.abs(v)<.06&&!(o.p[2]>Z2&&o.p[2]<ZB))v=0;
       o.v[0]=fx*v;o.v[2]=fz*v;
       o.w[1]=drive?-drive.steer*2*clamp(v/1.2,-1,1):0;
     }
@@ -394,7 +402,7 @@ function stepCart(o,dt,drive){
   const ramp=!kart&&o.ground&&o.p[2]>Z2&&o.p[2]<ZB;
   if(ramp)o.v[2]+=GRAV*K*.7*dt;
   if(o.ground&&!kart){const f=Math.exp(-(ramp?.08:.6)*dt);o.v[0]*=f;o.v[2]*=f;if(!ramp&&Math.hypot(o.v[0],o.v[2])<.04)o.v[0]=o.v[2]=0}
-  o.v[2]=clamp(o.v[2],-5,5);
+  o.v[2]=clamp(o.v[2],kart?-8.5:-5,kart?8.5:5);
   // settle upright after being carried around
   const yaw=yawOf(o.R),Y=yawM(yaw),k=1-Math.exp(-7*dt),pivot=[...o.p];
   const up=o.ground&&o.p[2]>Z2&&o.p[2]<ZB?norm([0,1,K]):[0,1,0];
@@ -484,16 +492,20 @@ function spawn(type){
 }
 
 // ---------- monki: the player's own body as a ragdoll ----------
-// particles: 0 head, 1 chest, 2 hips, 3/4 shoulders, 5/6 elbows, 7/8 hands
-const REST=[[0,.8,0],[0,.55,.06],[0,.25,.13],[-.18,.6,0],[.18,.6,0],[-.24,.32,-.06],[.24,.32,-.06],[-.26,.06,-.14],[.26,.06,-.14],[-.18,.6,0],[.18,.6,0],[0,.67,0]];
-const RADII=[.11,.12,.11,.07,.07,.055,.055,.06,.06,.055,.055,.05];
-const BONES=[[0,1],[1,2],[1,3],[1,4],[3,4],[0,3],[0,4],[2,3],[2,4],[9,5],[5,7],[10,6],[6,8],[11,0]];
-// which piece a particle belongs to: 1 head, 2 left arm, 4 right arm, 0 torso
-const PART=[1,0,0,0,0,2,4,2,4,2,4,1];
+// particles: 0 head, 1 chest, 2 hips, 3/4 shoulder sockets, 9/10 to 5/6 upper arms, 12/13 to 14/15 forearms, 7/8 hands
+const REST=[[0,.8,0],[0,.55,.06],[0,.25,.13],[-.18,.6,0],[.18,.6,0],[-.24,.32,-.06],[.24,.32,-.06],[-.265,.045,-.145],[.265,.045,-.145],[-.18,.6,0],[.18,.6,0],[0,.67,0],
+  [-.24,.32,-.06],[.24,.32,-.06],[-.255,.125,-.12],[.255,.125,-.12]];
+const RADII=[.11,.12,.11,.07,.07,.055,.055,.06,.06,.055,.055,.05,.055,.055,.048,.048];
+const BONES=[[0,1],[1,2],[1,3],[1,4],[3,4],[0,3],[0,4],[2,3],[2,4],[9,5],[12,14],[10,6],[13,15],[11,0]];
+// places an arm can come apart: [body side, far side, bit]. 2/4 shoulder, 8/16 elbow, 32/64 wrist
+const JOINTS=[[3,9,2],[4,10,4],[5,12,8],[6,13,16],[14,7,32],[15,8,64]];
+// PART: the breaks that separate a particle from the body. JOINT: what tears when you pull on it
+const PART=[1,0,0,0,0,2,4,42,84,2,4,1,10,20,10,20];
+const JOINT=[1,0,0,0,0,2,4,32,64,2,4,1,8,16,8,16];
 const LIMITS=[[0,2,.5],[5,2,.2],[6,2,.2],[7,1,.22],[8,1,.22],[5,6,.22],[0,7,.2],[0,8,.2]]; // minimum gaps stop it folding into itself
 function makeNpc(at,yaw){
   const Y=yawM(yaw),p=REST.map(q=>add(at,rot(Y,q)));
-  return{id:newId(),stamp:0,p,prev:p.map(q=>[...q]),limp:false,off:0,hb:rot(Y,[0,0,1]),len:BONES.map(([a,b])=>len(sub(REST[a],REST[b])))};
+  return{id:newId(),stamp:0,p,prev:p.map(q=>[...q]),limp:false,off:0,hb:rot(Y,[0,0,1]),len:BONES.map(([a,b])=>len(sub(REST[a],REST[b]))),wrist:len(sub(REST[14],REST[7]))};
 }
 // is particle i part of a piece that has been pulled off?
 const loose=(n,i)=>!!(PART[i]&n.off);
@@ -562,7 +574,7 @@ function stepNpc(n,dt){
         if(a===11&&!(n.off&1))return;
         link(a,b,n.len[i]);
       });
-      if(!(n.off&2))link(3,9,0);if(!(n.off&4))link(4,10,0);
+      for(const[a,b,bit]of JOINTS)if(!(n.off&bit))link(a,b,bit>16?makeNpc([0,0,0],0).wrist:0);
       for(const[a,b,d]of LIMITS)if(!(n.off&(PART[a]|PART[b])))link(a,b,d,true);
       n.p.forEach((p,i)=>{
         const r_=RADII[i],was=[...p],gy=groundY(p[2]);
@@ -579,7 +591,7 @@ function stepNpc(n,dt){
 function hitNpc(n,i,v,dt){
   if(!S.npcs.includes(n)){ // another player's monki: take it over
     if(S.npcs.length>=8)return n;
-    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,off:n.off,hb:n.hb,len:makeNpc([0,0,0],0).len};S.npcs.push(n);
+    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,off:n.off,hb:n.hb,len:makeNpc([0,0,0],0).len,wrist:makeNpc([0,0,0],0).wrist};S.npcs.push(n);
   }
   if(!loose(n,i)||(n.off&1)){n.limp=true;n.still=0;n.rise=null}
   if(v){const sp=len(v);if(sp>6)v=mul(v,6/sp);
@@ -592,9 +604,9 @@ const allNpcs=()=>{const mine=new Set(S.npcs.map(n=>n.id)),out=[...S.npcs];
 // closest body part to point p, counting arms and spine along their whole length
 function npcTouch(p){
   let best=null;
-  for(const n of allNpcs())for(const[a,b]of[[0,0],[0,1],[1,2],[1,3],[1,4],[9,5],[5,7],[10,6],[6,8],[11,0]]){
+  for(const n of allNpcs())for(const[a,b]of[[0,0],[0,1],[1,2],[1,3],[1,4],[9,5],[12,14],[7,7],[10,6],[13,15],[8,8],[11,0]]){
     const u=sub(n.p[b],n.p[a]),t=a===b?0:clamp(dot(sub(p,n.p[a]),u)/(dot(u,u)||1),0,1),q=add(n.p[a],mul(u,t));
-    const i=t<.5?a:b,d=len(sub(p,q))-RADII[i],score=d-(PART[i]&6?.05:0); // arms win ties with the body
+    const i=t<.5?a:b,d=len(sub(p,q))-RADII[i],score=d-(JOINT[i]>16?.07:JOINT[i]>1?.05:0); // arms win ties with the body, hands win over wrists
     if(!best||score<best.score)best={n,i,d,score};
   }
   return best;
@@ -607,15 +619,15 @@ function rip(n,part){
 }
 // yank a held head or arm, or hold two bits of one monki and pull them apart
 function checkRip(h,i,hv,dt){
-  const g=h.npc,{n,i:k}=g,part=PART[k];
+  const g=h.npc,{n,i:k}=g,part=JOINT[k];
   g.age=(g.age||0)+dt;
   g.vel=g.vel||[];g.vel.push(hv);if(g.vel.length>4)g.vel.shift();
   const speed=len(g.vel.reduce(add,[0,0,0]))/g.vel.length;
-  if(part&&g.age>.12&&speed>(part===1?1.6:1.25)&&rip(n,part)){haptic(i,1,90);return}
+  if(part&&!loose(n,k)&&g.age>.12&&speed>(part===1?1.6:1.25)&&rip(n,part)){haptic(i,1,90);return}
   const other=S.hands[1-i].npc;
   if(!other||other.n!==n){g.gap=null;return}
-  const can=p=>p&&!(n.off&p)?p:0,piece=can(part)||can(PART[other.i]);
-  if(!piece||PART[other.i]===part)return;
+  const can=p=>p&&!(n.off&p)?p:0,piece=Math.max(can(part),can(JOINT[other.i])); // the joint furthest out gives way
+  if(!piece||JOINT[other.i]===part)return;
   const gap=len(sub(g.at,other.at));
   if(g.gap==null)g.gap=gap; // how far apart the hands were when both took hold
   if(gap>g.gap+.16&&rip(n,piece)){haptic(0,1,90);haptic(1,1,90)}
@@ -862,7 +874,7 @@ function update(dt,input){
     }
     if(h.npc&&(!c.grip||!S.npcs.includes(h.npc.n)))h.npc=null;
     if(h.npc){h.npc.at=target;
-      if(c.trigger&&!h.prevFire&&PART[h.npc.i]&&rip(h.npc.n,PART[h.npc.i]))haptic(i,1,90); // trigger tears it off
+      if(c.trigger&&!h.prevFire&&JOINT[h.npc.i]&&rip(h.npc.n,JOINT[h.npc.i]))haptic(i,1,90); // trigger tears it off
       else checkRip(h,i,hv,dt)}
     // punch
     if(!h.held&&!h.npc){
@@ -894,6 +906,7 @@ function update(dt,input){
     h.prevGrip=!!c.grip;
     if(h.held&&(!c.grip||!S.objs.includes(h.held))){release(h.held);h.held=null;list=solids()}
     const pull=c.trigger&&!h.prevFire;h.prevFire=c.trigger;
+    if(h.held&&h.held.type==='flashlight'&&pull&&!S.menu.open){h.held.dark=!h.held.dark;sfx('click')}
     if(h.held&&h.held.type==='gun'&&pull&&!S.menu.open){fire(h.held);haptic(i,.8,50)}
     // hands push the cart and loose things
     for(const o of(h.held||h.npc?[]:S.objs)){
@@ -1132,7 +1145,7 @@ function enterLobby(){
 // ---------- public lobby networking ----------
 // Positions are relayed through a free public MQTT broker: no accounts, no chat, no voice, no names.
 const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
-const TOPIC='afterhours-gorilla/lobby/v1/';
+const TOPIC='afterhours-gorilla/lobby/v2/';
 function newId(){return Math.random().toString(36).slice(2,10)}
 const NET={ws:null,id:newId(),status:'off',peers:new Map(),clock:0,ping:0,broker:0,retry:0,buf:[]};
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -1182,14 +1195,14 @@ function netReceive(topic,text){
   for(const q of d.o.slice(0,14)){
     if(!q||!ORDER.includes(q.t)||!vec(q.p)||!unit(q.x)||!unit(q.y)||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s))continue;
     const prev=old&&old.objs.find(o=>o.id===q.i);
-    objs.push({id:q.i,type:q.t,stamp:q.s,busy:!!q.b,to:q.p,p:prev?prev.p:[...q.p],R:ortho([q.x,q.y,q.x]),w:[0,0,0]});
+    objs.push({id:q.i,type:q.t,stamp:q.s,busy:!!q.b,dark:!!q.d,to:q.p,p:prev?prev.p:[...q.p],R:ortho([q.x,q.y,q.x]),w:[0,0,0]});
     // someone else took this item over
     S.objs=S.objs.filter(o=>!(o.id===q.i&&(q.s>o.stamp||(q.s===o.stamp&&from>NET.id))));
   }
   const npcs=[];
   for(const q of(Array.isArray(d.n)?d.n.slice(0,8):[])){
-    if(!q||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s)||!Array.isArray(q.p)||q.p.length!==12||!q.p.every(v=>vec(v)))continue;
-    npcs.push({id:q.i,stamp:q.s,p:q.p,limp:!!q.l,off:q.o&7});
+    if(!q||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s)||!Array.isArray(q.p)||q.p.length!==16||!q.p.every(v=>vec(v)))continue;
+    npcs.push({id:q.i,stamp:q.s,p:q.p,limp:!!q.l,off:q.o&127});
     S.npcs=S.npcs.filter(n=>!(n.id===q.i&&(q.s>n.stamp||(q.s===n.stamp&&from>NET.id))));
   }
   NET.peers.set(from,{npcs,age:0,to:d.h,h:old?old.h:[...d.h],f:d.f,a:hands,objs});
@@ -1203,7 +1216,7 @@ function claim(target,active){
   if(!active||S.level!=='lobby')return;
   for(const o of ghosts())if(!o.busy&&len(sub(target,nearest(o,target)))<HAND_R+.06){
     if(S.objs.length>=14)return;
-    S.objs.push({type:o.type,p:[...o.p],R:o.R,w:[0,0,0],v:[0,0,0],id:o.id,stamp:o.stamp+1});
+    S.objs.push({type:o.type,p:[...o.p],R:o.R,w:[0,0,0],v:[0,0,0],id:o.id,stamp:o.stamp+1,dark:o.dark});
   }
 }
 const n2=a=>a.map(v=>Math.round(v*100)/100);
@@ -1223,7 +1236,7 @@ function netUpdate(dt){
   publish({h:n2(S.head),f:n2(norm(S.fwd)),
     a:S.hands.map(h=>h.p&&h.rot?{p:n2(h.draw),x:n2(h.rot[0]),y:n2(h.rot[1])}:null),
     n:S.npcs.slice(0,8).map(n=>({i:n.id,s:n.stamp,l:n.limp?1:0,o:n.off,p:n.p.map(n2)})),
-    o:S.objs.slice(0,14).map(o=>({i:o.id,t:o.type,s:o.stamp||0,p:n2(o.p),x:n2(o.R[0]),y:n2(o.R[1]),b:o===riding||S.hands.some(h=>h.held===o)?1:0}))});
+    o:S.objs.slice(0,14).map(o=>({i:o.id,t:o.type,s:o.stamp||0,p:n2(o.p),x:n2(o.R[0]),y:n2(o.R[1]),d:o.dark?1:0,b:o===riding||S.hands.some(h=>h.held===o)?1:0}))});
 }
 
 // ---------- static scenery ----------
@@ -1309,7 +1322,7 @@ function buildRoom(){
 }
 
 // ---------- rendering ----------
-let lights=[],builtFor=null,wheelMesh,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
+let lights=[],builtFor=null,wheelMesh,capMesh,lensMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
 const COMMON=`#version 300 es
 precision highp float;`;
 function shader(vs,fs){
@@ -1320,7 +1333,7 @@ function shader(vs,fs){
     gl.attachShader(p,h);
   }
   gl.linkProgram(p);
-  const u={};for(const n of['vp','m','eye','t','tex','Ls','nL'])u[n]=gl.getUniformLocation(p,n);
+  const u={};for(const n of['vp','m','eye','t','tex','Ls','nL','Fp','Fd','nF'])u[n]=gl.getUniformLocation(p,n);
   return{p,u};
 }
 function vao(data,sizes,usage){
@@ -1355,7 +1368,7 @@ function initGL(context){
 layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 c;
 uniform mat4 vp,m;out vec3 wp,wn,col,lp;
 void main(){vec4 w=m*vec4(p,1.);wp=w.xyz;lp=p;wn=mat3(m)*n;col=c;gl_Position=vp*w;}`,`
-in vec3 wp,wn,col,lp;uniform vec3 eye;uniform float t;uniform vec3 Ls[16];uniform int nL;out vec4 o;
+in vec3 wp,wn,col,lp;uniform vec3 eye;uniform float t;uniform vec3 Ls[16];uniform int nL;uniform vec3 Fp[4],Fd[4];uniform int nF;out vec4 o;
 float h(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -1366,6 +1379,8 @@ void main(){
  vec3 light=vec3(.052,.058,.078);
  for(int i=0;i<nL;i++){vec3 L=Ls[i]-wp;float d=length(L);L/=d;
   light+=vec3(.34,.50,.95)*(max(dot(n,L),0.)*.8+.2)*2.3/(1.+.2*d*d+.004*d*d*d*d);}
+ for(int i=0;i<nF;i++){vec3 L=Fp[i]-wp;float d=length(L);L/=d;
+  light+=vec3(1.,.9,.68)*smoothstep(.87,.96,dot(-L,Fd[i]))*(abs(dot(n,L))*.75+.25)*3./(1.+.04*d*d);}
  vec3 c=col*grime*light*1.7;
  c=mix(c,vec3(.006,.008,.015),clamp((length(wp-eye)-1.5)*.09,0.,.6));
  o=vec4(pow(c,vec3(.8)),1.);}`);
@@ -1385,6 +1400,7 @@ in vec2 uv;uniform sampler2D tex;out vec4 o;void main(){o=texture(tex,uv);}`);
   armMesh=meshVao(Mesh().cyl(0,.5,0,.065,1,FUR,8,.048));
   torsoMesh=meshVao(Mesh().box(0,-.36,.1,.36,.26,.22,FUR).box(0,-.36,-.015,.22,.19,.02,SKIN).box(0,-.53,.11,.28,.12,.2,FUR));
   capMesh=meshVao(Mesh().cyl(0,0,0,1,1,[.85,.03,.03],14));
+  lensMesh=meshVao(Mesh().cyl(0,0,0,1,1,[14,12,8],14));
   {const w=Mesh(),P=i=>[Math.cos(i*Math.PI/8)*.125,Math.sin(i*Math.PI/8)*.125,0];
     for(let i=0;i<16;i++)w.bar(P(i),P(i+1),.028,DARK);
     w.bar(P(0),P(8),.016,STEEL).bar([0,0,0],P(12),.016,STEEL).box(0,.125,0,.035,.035,.035,[.7,.06,.04]);
@@ -1421,7 +1437,7 @@ function paintUI(){
   const k=S.menu.page+':'+S.menu.hover;
   if(S.menu.open&&menuKey!==k){
     menuKey=k;const{g,c}=menuTex,q=c.width/MW;
-    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText('SPAWN MENU  v14',c.width/2,58);
+    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText('SPAWN MENU  v15',c.width/2,58);
     g.fillStyle='#40568a';g.fillRect(30,(MH/2-.115)*q,c.width-60,4);
     buttons().forEach((b,i)=>{
       const x=(b.x+MW/2)*q,y=(MH/2-b.y)*q,w=b.w*q,h=b.h*q;
@@ -1453,13 +1469,17 @@ function drawNpc(n){
   drawMesh(headMesh,basis(cross(hu,hb),hu,hb,p[0]));
   const cap=(at,axis,r_)=>{const y=norm(axis),x=norm(cross(y,Math.abs(y[1])>.9?[1,0,0]:[0,1,0]));drawMesh(capMesh,basis(mul(x,r_),mul(y,.03),mul(cross(x,y),r_),at))};
   if(gone){cap(add(p[1],mul(spine,.085)),spine,.085);cap(add(p[0],mul(hu,-.105)),hu,.08)}
-  if(n.off&2){cap(p[3],side,.075);cap(p[9],sub(p[9],p[5]),.07)}
-  if(n.off&4){cap(p[4],side,.075);cap(p[10],sub(p[10],p[6]),.07)}
-  for(const[s_,e,h]of[[9,5,7],[10,6,8]]){
-    limb(p[s_],p[e]);limb(p[e],p[h]);
-    const f=norm(sub(p[h],p[e])),z=mul(f,-1),x=norm(cross(Math.abs(z[1])>.9?back:[0,1,0],z));
-    drawMesh(handMesh,basis(x,cross(z,x),z,p[h]));
-  }
+  n.hd=n.hd||[];
+  [[3,9,5,12,14,7,side,2,8,32],[4,10,6,13,15,8,side,4,16,64]].forEach(([socket,top,elbow,e2,wrist,hand,axis,sh,el,wr],k)=>{
+    if(n.off&sh){cap(p[socket],axis,.075);cap(p[top],sub(p[top],p[elbow]),.062)}
+    if(n.off&el){cap(p[elbow],sub(p[elbow],p[top]),.062);cap(p[e2],sub(p[e2],p[wrist]),.06)}
+    limb(p[top],p[elbow]);limb(p[e2],p[wrist]);
+    const attached=!(n.off&wr);
+    const f=attached?norm(sub(p[hand],p[e2])):n.hd[k]||norm(sub(p[wrist],p[e2]));n.hd[k]=f;
+    if(!attached){cap(p[wrist],f,.052);cap(add(p[hand],mul(f,-.04)),f,.052)}
+    const z=mul(f,-1),x=norm(cross(Math.abs(z[1])>.9?back:[0,1,0],z));
+    drawMesh(handMesh,basis(x,cross(z,x),z,p[hand]));
+  });
 }
 function drawQuad(tex,pos,right,up,n,w,h){
   gl.uniformMatrix4fv(prog.tex.u.m,false,basis(mul(right,w),mul(up,h),n,pos));
@@ -1473,7 +1493,14 @@ function render(vp,eye,time){
   gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform1f(u.t,time);
   const near=[...lights].sort((a,b)=>len(sub(a,S.head))-len(sub(b,S.head))).slice(0,14);
   gl.uniform3fv(u.Ls,new Float32Array(near.flat()));gl.uniform1i(u.nL,near.length);
+  // the four nearest lit flashlights, yours or anyone's
+  const torches=[...S.objs,...(S.level==='lobby'?ghosts():[])].filter(o=>o.type==='flashlight'&&!o.dark).sort((a,b)=>len(sub(a.p,S.head))-len(sub(b.p,S.head))).slice(0,4);
+  gl.uniform1i(u.nF,torches.length);
+  if(torches.length){gl.uniform3fv(u.Fp,new Float32Array(torches.flatMap(o=>{ori(o);return toWorld(o,[0,.04,-.13])})));
+    gl.uniform3fv(u.Fd,new Float32Array(torches.flatMap(o=>mul(o.R[2],-1))))}
   drawMesh(room,IDENT);drawMesh(outside,IDENT);
+  for(const o of torches){ // glowing lens
+    const m=basis(o.R[0],o.R[2],mul(o.R[1],-1),toWorld(o,[0,.04,-.121]));drawMesh(lensMesh,mm(m,new Float32Array([.034,0,0,0,0,.004,0,0,0,0,.034,0,0,0,0,1])))}
   for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
   for(const n of allNpcs())drawNpc(n);
   // other players and their items

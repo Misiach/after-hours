@@ -11,7 +11,8 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 |---|---|
 | Move / jump | Push off floor, walls or objects with your hands |
 | Go kart (hop in) | Right trigger drive, left trigger brake and reverse, turn the wheel with grip (or use the left stick) |
-| Tear off a held monki head or arm | yank it, or press the trigger while holding it |
+| Tear off a held monki head, hand, forearm or arm | yank it, or press the trigger while holding that piece |
+| Flashlight on/off | trigger while holding it |
 | Get out of a vehicle | A (right controller) |
 | Snap turn (45°) | Flick the right thumbstick left or right |
 | Item menu | B (right controller) |
