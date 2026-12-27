@@ -460,21 +460,66 @@ function spawn(type){
 
 // ---------- monki: the player's own body as a ragdoll ----------
 // particles: 0 head, 1 chest, 2 hips, 3/4 shoulders, 5/6 elbows, 7/8 hands
-const REST=[[0,.8,0],[0,.55,.06],[0,.25,.13],[-.18,.6,0],[.18,.6,0],[-.24,.32,-.06],[.24,.32,-.06],[-.26,.06,-.14],[.26,.06,-.14]];
-const RADII=[.11,.12,.11,.07,.07,.055,.055,.06,.06];
-const BONES=[[0,1],[1,2],[1,3],[1,4],[3,4],[0,3],[0,4],[2,3],[2,4],[3,5],[5,7],[4,6],[6,8]];
+const REST=[[0,.8,0],[0,.55,.06],[0,.25,.13],[-.18,.6,0],[.18,.6,0],[-.24,.32,-.06],[.24,.32,-.06],[-.26,.06,-.14],[.26,.06,-.14],[-.18,.6,0],[.18,.6,0],[0,.67,0]];
+const RADII=[.11,.12,.11,.07,.07,.055,.055,.06,.06,.055,.055,.05];
+const BONES=[[0,1],[1,2],[1,3],[1,4],[3,4],[0,3],[0,4],[2,3],[2,4],[9,5],[5,7],[10,6],[6,8],[11,0]];
+// which piece a particle belongs to: 1 head, 2 left arm, 4 right arm, 0 torso
+const PART=[1,0,0,0,0,2,4,2,4,2,4,1];
 const LIMITS=[[0,2,.5],[5,2,.2],[6,2,.2],[7,1,.22],[8,1,.22],[5,6,.22],[0,7,.2],[0,8,.2]]; // minimum gaps stop it folding into itself
 function makeNpc(at,yaw){
   const Y=yawM(yaw),p=REST.map(q=>add(at,rot(Y,q)));
-  return{id:newId(),stamp:0,p,prev:p.map(q=>[...q]),limp:false,len:BONES.map(([a,b])=>len(sub(REST[a],REST[b])))};
+  return{id:newId(),stamp:0,p,prev:p.map(q=>[...q]),limp:false,off:0,hb:rot(Y,[0,0,1]),len:BONES.map(([a,b])=>len(sub(REST[a],REST[b])))};
+}
+// is particle i part of a piece that has been pulled off?
+const loose=(n,i)=>!!(PART[i]&n.off);
+// height of whatever is under (x,z): floor, ramp, desk, table...
+function supportY(x,z,y){
+  let h=groundY(z);
+  for(const b of SOLID)if(x>b.min[0]&&x<b.max[0]&&z>b.min[2]&&z<b.max[2]&&b.max[1]<=y+.05&&b.max[1]>h)h=b.max[1];
+  return h;
+}
+// a standing pose near where the body is lying, clear of walls
+function standPose(n){
+  const hips=n.p[2],side=sub(n.p[4],n.p[3]);
+  const yaw=Math.hypot(side[0],side[2])>.1?Math.atan2(-side[2],side[0]):yawOf(yawM(0));
+  const toward=S.head?Math.atan2(S.head[0]-hips[0],S.head[2]-hips[2])+Math.PI:yaw;
+  for(const[dx,dz]of[[0,0],[.3,0],[-.3,0],[0,.3],[0,-.3],[.5,.5],[-.5,-.5],[.5,-.5],[-.5,.5]])for(const a of[yaw,toward,yaw+1.57,yaw-1.57]){
+    const Y=yawM(a),x=hips[0]+dx,z=hips[2]+dz,off=rot(Y,REST[2]);
+    const base=[x-off[0],supportY(x,z,hips[1]),z-off[2]],pose=REST.map(q=>add(base,rot(Y,q)));
+    if(pose.every((q,i)=>!SOLID.some(b=>[0,1,2].every(k=>q[k]>b.min[k]-.02&&q[k]<b.max[k]+.02))))return{pose,hb:rot(Y,[0,0,1])};
+  }
+  return null;
+}
+// lie still for a moment, then get back up. No head, no getting up.
+function recover(n,dt){
+  const held=S.hands.some(h=>h.npc&&h.npc.n===n&&!loose(n,h.npc.i));
+  if(!n.limp||held||(n.off&1)){n.still=0;n.rise=null;return}
+  if(n.rise){
+    n.rise.t=Math.min(1,n.rise.t+dt/1.1);const e=n.rise.t*n.rise.t*(3-2*n.rise.t);
+    n.p.forEach((q,i)=>{if(loose(n,i))return;n.p[i]=add(n.rise.from[i],mul(sub(n.rise.to[i],n.rise.from[i]),e));n.prev[i]=[...n.p[i]]});
+    if(n.rise.t>=1){n.limp=false;n.rise=null;n.hb=n.hbTo;n.still=0}
+    return;
+  }
+  const speed=Math.max(len(sub(n.p[1],n.prev[1])),len(sub(n.p[2],n.prev[2])))*4/dt;
+  n.still=speed<.5?(n.still||0)+dt:0;
+  if(n.still>2.5){
+    const target=standPose(n);
+    if(target){n.rise={t:0,from:n.p.map(q=>[...q]),to:target.pose};n.hbTo=target.hb;sfx('pat')}
+    else n.still=0;
+  }
 }
 function stepNpc(n,dt){
-  if(!n.limp)return; // stands still until something hits or grabs it
-  const pins=new Map();for(const h of S.hands)if(h.npc&&h.npc.n===n)pins.set(h.npc.i,h.npc.at);
+  if(!n.limp&&!n.off)return; // standing, nothing loose
+  recover(n,dt);
+  // while standing or getting up, the body is posed and only pulled-off arms stay floppy
+  const posed=!n.limp||!!n.rise,keep=posed?n.p.map((q,i)=>loose(n,i)?null:[...q]):null;
+  if(posed&&!n.off)return;
+  const pins=new Map();if(keep)keep.forEach((q,i)=>{if(q)pins.set(i,q)});for(const h of S.hands)if(h.npc&&h.npc.n===n&&!(keep&&keep[h.npc.i]))pins.set(h.npc.i,h.npc.at);
   const carts=[];for(const o of S.objs)if(o.type==='cart')for(const c of PROPS.cart.col)carts.push({o,b:box(c[0]-c[3],c[1]-c[4],c[2]-c[5],c[0]+c[3],c[1]+c[4],c[2]+c[5])});
   const lo=[0,1,2].map(k=>Math.min(...n.p.map(q=>q[k]))-.5),hi=[0,1,2].map(k=>Math.max(...n.p.map(q=>q[k]))+.5);
   const near=SOLID.filter(b=>[0,1,2].every(k=>lo[k]<b.max[k]&&hi[k]>b.min[k])).map(b=>({b,o:null})).concat(carts);
   const sub_=4,h=dt/sub_;
+  if(!(n.off&1))n.p[11]=add(n.p[0],mul(norm(sub(n.p[1],n.p[0])),.13));
   for(let s_=0;s_<sub_;s_++){
     n.p.forEach((p,i)=>{
       let v=mul(sub(p,n.prev[i]),.995);const l=len(v);if(l>.1)v=mul(v,.1/l);
@@ -487,8 +532,13 @@ function stepNpc(n,dt){
         const wa=pins.has(a)?0:1,wb=pins.has(b)?0:1;if(!wa&&!wb)return;
         const k=(l-d)/l/(wa+wb);n.p[a]=add(n.p[a],mul(v,k*wa));n.p[b]=sub(n.p[b],mul(v,k*wb));
       };
-      BONES.forEach(([a,b],i)=>link(a,b,n.len[i]));
-      for(const[a,b,d]of LIMITS)link(a,b,d,true);
+      BONES.forEach(([a,b],i)=>{
+        if(n.off&1&&a===0||b===11)return;           // neck is gone
+        if(a===11&&!(n.off&1))return;
+        link(a,b,n.len[i]);
+      });
+      if(!(n.off&2))link(3,9,0);if(!(n.off&4))link(4,10,0);
+      for(const[a,b,d]of LIMITS)if(!(n.off&(PART[a]|PART[b])))link(a,b,d,true);
       n.p.forEach((p,i)=>{
         const r_=RADII[i],was=[...p],gy=groundY(p[2]);
         if(p[1]<gy+r_)p[1]=gy+r_;
@@ -497,14 +547,16 @@ function stepNpc(n,dt){
       });
     }
   }
+  if(keep)keep.forEach((q,i)=>{if(q){n.p[i]=q;n.prev[i]=[...q]}});
+  if(!(n.off&1))n.p[11]=add(n.p[0],mul(norm(sub(n.p[1],n.p[0])),.13));
 }
 // knock a monki over: part i gets velocity v (m/s), nearby parts get some of it
 function hitNpc(n,i,v,dt){
   if(!S.npcs.includes(n)){ // another player's monki: take it over
     if(S.npcs.length>=8)return n;
-    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,len:makeNpc([0,0,0],0).len};S.npcs.push(n);
+    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,off:n.off,hb:n.hb,len:makeNpc([0,0,0],0).len};S.npcs.push(n);
   }
-  n.limp=true;
+  if(!loose(n,i)||(n.off&1)){n.limp=true;n.still=0;n.rise=null}
   if(v){const sp=len(v);if(sp>6)v=mul(v,6/sp);
     n.p.forEach((q,j)=>{const k=j===i?1:Math.max(0,.6-len(sub(q,n.p[i])));n.prev[j]=sub(n.prev[j],mul(v,k*dt/4))})}
   return n;
@@ -515,12 +567,28 @@ const allNpcs=()=>{const mine=new Set(S.npcs.map(n=>n.id)),out=[...S.npcs];
 // closest body part to point p, counting arms and spine along their whole length
 function npcTouch(p){
   let best=null;
-  for(const n of allNpcs())for(const[a,b]of[[0,0],[0,1],[1,2],[1,3],[1,4],[3,5],[5,7],[4,6],[6,8]]){
+  for(const n of allNpcs())for(const[a,b]of[[0,0],[0,1],[1,2],[1,3],[1,4],[9,5],[5,7],[10,6],[6,8],[11,0]]){
     const u=sub(n.p[b],n.p[a]),t=a===b?0:clamp(dot(sub(p,n.p[a]),u)/(dot(u,u)||1),0,1),q=add(n.p[a],mul(u,t));
     const i=t<.5?a:b,d=len(sub(p,q))-RADII[i];
     if(!best||d<best.d)best={n,i,d};
   }
   return best;
+}
+
+// ---------- pulling pieces off ----------
+function rip(n,part){
+  if(n.off&part)return false;
+  n.off|=part;n.limp=true;n.still=0;n.rise=null;sfx('rip');return true;
+}
+// yank a held head or arm hard, or hold two bits of one monki and pull them apart
+function checkRip(h,i,speed){
+  const{n,i:k}=h.npc,part=PART[k];
+  if(part&&speed>2.2&&rip(n,part)){haptic(i,1,90);return}
+  const other=S.hands[1-i].npc;
+  if(!other||other.n!==n)return;
+  const loose=part&&!(n.off&part)?part:PART[other.i]&&!(n.off&PART[other.i])?PART[other.i]:0;
+  if(!loose||PART[other.i]===part)return;
+  if(len(sub(h.npc.at,other.at))>len(sub(REST[k],REST[other.i]))+.22&&rip(n,loose)){haptic(0,1,90);haptic(1,1,90)}
 }
 
 // ---------- weapons ----------
@@ -670,7 +738,7 @@ function update(dt,input){
       }
     }
     if(h.npc&&(!c.grip||!S.npcs.includes(h.npc.n)))h.npc=null;
-    if(h.npc){h.npc.at=target;h.p=[...target];h.draw=target;h.touch=false;continue}
+    if(h.npc){h.npc.at=target;checkRip(h,i,len(hv));h.p=[...target];h.draw=target;h.touch=false;continue}
     // punch
     if(!h.held){
       const t=npcTouch(target),fist=c.lastPos?mul(sub(c.pos,c.lastPos),1/dt):[0,0,0];
@@ -946,8 +1014,8 @@ function netReceive(topic,text){
   }
   const npcs=[];
   for(const q of(Array.isArray(d.n)?d.n.slice(0,8):[])){
-    if(!q||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s)||!Array.isArray(q.p)||q.p.length!==9||!q.p.every(v=>vec(v)))continue;
-    npcs.push({id:q.i,stamp:q.s,p:q.p,limp:!!q.l});
+    if(!q||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s)||!Array.isArray(q.p)||q.p.length!==12||!q.p.every(v=>vec(v)))continue;
+    npcs.push({id:q.i,stamp:q.s,p:q.p,limp:!!q.l,off:q.o&7});
     S.npcs=S.npcs.filter(n=>!(n.id===q.i&&(q.s>n.stamp||(q.s===n.stamp&&from>NET.id))));
   }
   NET.peers.set(from,{npcs,age:0,to:d.h,h:old?old.h:[...d.h],f:d.f,a:hands,objs});
@@ -980,7 +1048,7 @@ function netUpdate(dt){
   const riding=inCart()||inKart();
   publish({h:n2(S.head),f:n2(norm(S.fwd)),
     a:S.hands.map(h=>h.p&&h.rot?{p:n2(h.draw),x:n2(h.rot[0]),y:n2(h.rot[1])}:null),
-    n:S.npcs.slice(0,8).map(n=>({i:n.id,s:n.stamp,l:n.limp?1:0,p:n.p.map(n2)})),
+    n:S.npcs.slice(0,8).map(n=>({i:n.id,s:n.stamp,l:n.limp?1:0,o:n.off,p:n.p.map(n2)})),
     o:S.objs.slice(0,14).map(o=>({i:o.id,t:o.type,s:o.stamp||0,p:n2(o.p),x:n2(o.R[0]),y:n2(o.R[1]),b:o===riding||S.hands.some(h=>h.held===o)?1:0}))});
 }
 
@@ -1067,7 +1135,7 @@ function buildRoom(){
 }
 
 // ---------- rendering ----------
-let builtFor=null,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
+let builtFor=null,capMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
 const COMMON=`#version 300 es
 precision highp float;`;
 function shader(vs,fs){
@@ -1143,6 +1211,7 @@ in vec2 uv;uniform sampler2D tex;out vec4 o;void main(){o=texture(tex,uv);}`);
   hand.box(0,0,.1,.085,.07,.07,FUR);handMesh=meshVao(hand);
   armMesh=meshVao(Mesh().cyl(0,.5,0,.065,1,FUR,8,.048));
   torsoMesh=meshVao(Mesh().box(0,-.36,.1,.36,.26,.22,FUR).box(0,-.36,-.015,.22,.19,.02,SKIN).box(0,-.53,.11,.28,.12,.2,FUR));
+  capMesh=meshVao(Mesh().cyl(0,0,0,1,1,[.85,.03,.03],14));
   headMesh=meshVao(Mesh().box(0,0,.01,.2,.2,.2,FUR).box(0,-.035,-.1,.14,.1,.05,SKIN).box(0,.045,-.095,.17,.035,.03,FUR)
     .box(-.042,.018,-.108,.022,.018,.006,DARK).box(.042,.018,-.108,.022,.018,.006,DARK).box(0,.11,.02,.11,.05,.14,FUR));
   quadBuf=vao([-.5,-.5,.5,-.5,.5,.5,-.5,-.5,.5,.5,-.5,.5],[2]);
@@ -1197,9 +1266,14 @@ function drawNpc(n){
   // the torso mesh hangs below its origin, like the player's
   const spine=norm(add(up,mul(back,.3))),tb=norm(sub(back,mul(spine,dot(back,spine)))),ts=cross(spine,tb);
   drawMesh(torsoMesh,basis(ts,spine,tb,add(p[1],add(mul(spine,.3),mul(tb,-.09)))));
-  const hu=norm(sub(p[0],p[1])),hb=norm(sub(back,mul(hu,dot(back,hu))));
+  const gone=n.off&1,hu=norm(sub(p[0],p[gone?11:1])),from=gone?n.hb||back:back,hb=norm(sub(from,mul(hu,dot(from,hu))));
+  n.hb=hb;
   drawMesh(headMesh,basis(cross(hu,hb),hu,hb,p[0]));
-  for(const[s_,e,h]of[[3,5,7],[4,6,8]]){
+  const cap=(at,axis,r_)=>{const y=norm(axis),x=norm(cross(y,Math.abs(y[1])>.9?[1,0,0]:[0,1,0]));drawMesh(capMesh,basis(mul(x,r_),mul(y,.03),mul(cross(x,y),r_),at))};
+  if(gone){cap(add(p[1],mul(spine,.085)),spine,.085);cap(add(p[0],mul(hu,-.105)),hu,.08)}
+  if(n.off&2){cap(p[3],side,.075);cap(p[9],sub(p[9],p[5]),.07)}
+  if(n.off&4){cap(p[4],side,.075);cap(p[10],sub(p[10],p[6]),.07)}
+  for(const[s_,e,h]of[[9,5,7],[10,6,8]]){
     limb(p[s_],p[e]);limb(p[e],p[h]);
     const f=norm(sub(p[h],p[e])),z=mul(f,-1),x=norm(cross(Math.abs(z[1])>.9?back:[0,1,0],z));
     drawMesh(handMesh,basis(x,cross(z,x),z,p[h]));
@@ -1339,6 +1413,7 @@ function startAudio(){
   let lastRoll=0;
   sfx=k=>{
     if(k==='pat')noise('lowpass',350,.7,.09);
+    else if(k==='rip'){noise('bandpass',700,1.3,.18);noise('lowpass',250,1.2,.2)}
     else if(k==='punch'){noise('lowpass',220,1.4,.14);noise('bandpass',1100,.5,.05)}
     else if(k==='shot'){noise('highpass',900,.9,.08);noise('lowpass',300,1.2,.16)}
     else if(k==='bump')noise('bandpass',900,.8,.2);

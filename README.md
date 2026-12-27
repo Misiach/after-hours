@@ -16,6 +16,8 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Pick category or item | Point right hand, right trigger |
 | Fire gun | Trigger on the hand holding it |
 | Knock over Monki | Grab, punch, shoot, or swing the sword or pillow |
+| Pull off Monki's head or arms | Grab and yank hard, or hold two parts and pull apart |
+| Monki getting up | Stands again after a few seconds, unless the head is off |
 | Grab / throw any item | Hold grip near it (not the cart you sit in) |
 | Move the cart | Shove or drag it; seated, push off a wall or floor |
 
