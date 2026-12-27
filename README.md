@@ -13,6 +13,11 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Go kart (hop in) | Right trigger drive, left trigger brake and reverse, turn the wheel with grip (or use the left stick) |
 | Tear off a held monki head, hand, forearm or arm | yank it, or press the trigger while holding that piece |
 | Flashlight on/off | trigger while holding it |
+| Take the gun ammo out | other hand: grip the bottom of the held gun |
+| Reload | push a Gun Ammo into the bottom of the gun |
+| Settings (rain, volume, gore) | Y (left controller) |
+| Punch | hold trigger and grip to make a fist, then swing |
+| Your health | on your left wrist; Monker takes 10 per punch |
 | Get out of a vehicle | A (right controller) |
 | Snap turn (45°) | Flick the right thumbstick left or right |
 | Item menu | B (right controller) |

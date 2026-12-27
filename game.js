@@ -24,7 +24,27 @@ const SL=12, DROP=3, K=DROP/SL; // ramp length, drop, gradient
 // L shape: wide top section (z -3..0) plus a narrow leg on the left (z 0..2.8). The window is on the top wall.
 let H=3.1, X0=-4, X1=4, Z0=-5, Z2=3.5, ZB=Z2+SL, Z3=ZB+3; // ramp head, foot, far wall
 const XL=-1, Z1=0;
-const groundY=z=>-clamp((z-Z2)*K,0,DROP);
+// go-kart park ramps in the big bottom room: height goes from h0 to h1 along x or z
+const ramp_=(x0,x1,z0,z1,h0,h1,axis='x')=>({x0,x1,z0,z1,h0,h1,axis});
+const RAMPS=[
+  ramp_(-10,-8,16.2,28,.7,0), ramp_(8,10,16.2,28,0,.7),             // banked side walls
+  ramp_(-6,-4.2,18.6,20.8,0,.45), ramp_(4.2,6,23.4,25.6,.45,0),      // jumps
+  ramp_(-1.5,1.5,21,22.4,0,.35,'z'), ramp_(-1.5,1.5,22.4,23.8,.35,0,'z'), // hump
+  ramp_(-6,-3.4,24.8,26.8,0,.3), ramp_(-3.4,-.8,24.8,26.8,.3,0),     // little table-top
+  ramp_(2,4.2,18,19.8,0,.3), ramp_(4.2,6.4,18,19.8,.3,0),
+];
+let parkOn=false;
+function wedgeH(x,z){
+  if(!parkOn)return 0;let h=0;
+  for(const q of RAMPS)if(x>=q.x0&&x<=q.x1&&z>=q.z0&&z<=q.z1){
+    const t=q.axis==='x'?(x-q.x0)/(q.x1-q.x0):(z-q.z0)/(q.z1-q.z0);h=Math.max(h,q.h0+(q.h1-q.h0)*t)}
+  return h;
+}
+const groundY=(z,x=0)=>-clamp((z-Z2)*K,0,DROP)+wedgeH(x,z);
+function floorNormal(x,z){
+  const e=.03,slope=d=>Math.abs(d)>1.2?0:d; // a sheer edge is not a slope
+  return norm([-slope((groundY(z,x+e)-groundY(z,x-e))/(2*e)),1,-slope((groundY(z+e,x)-groundY(z-e,x))/(2*e))]);
+}
 const WIN={x0:-2.3,x1:-0.3,y0:0.9,y1:2.2};
 const box=(x0,y0,z0,x1,y1,z1)=>({min:[x0,y0,z0],max:[x1,y1,z1]});
 const T=0.3;
@@ -133,7 +153,9 @@ const PROPS={
     draw(m){m.cyl(0,.31,0,.19,.62,[.2,.24,.23],12,.23);m.cyl(0,.645,0,.25,.05,[.3,.33,.33],12);m.box(0,.69,0,.12,.035,.03,DARK)}},
   gun:{name:'Gun',hx:.03,hz:.15,h:.18,col:[[0,.09,0,.03,.09,.15]],grip:[0,-.04,.08],
     draw(m){m.box(0,.135,-.02,.05,.065,.28,[.16,.17,.2]).box(0,.14,-.17,.03,.03,.04,DARK).box(0,.172,-.14,.01,.012,.015,[.8,.3,.1])
-      .box(0,.055,.085,.045,.11,.06,[.22,.14,.08]).box(0,.075,.02,.012,.012,.07,DARK).box(0,.095,.035,.012,.04,.012,STEEL)}},
+      .box(0,.06,.085,.052,.1,.064,[.22,.14,.08]).box(0,.075,.02,.012,.012,.07,DARK).box(0,.095,.035,.012,.04,.012,STEEL)}},
+  ammo:{name:'Gun Ammo',hx:.028,hz:.04,h:.12,col:[[0,.06,0,.028,.06,.04]],grip:[0,0,0],
+    draw(m){m.box(0,.055,0,.042,.11,.06,[.13,.14,.17]).box(0,.006,0,.052,.012,.07,[.3,.32,.36]).box(0,.115,0,.02,.012,.042,[.75,.55,.15])}},
   sword:{name:'Sword',hx:.11,hz:.48,h:.05,col:[[0,.025,0,.11,.025,.48]],grip:[0,0,.38],tilt:.7,
     draw(m){m.box(0,.025,-.12,.055,.012,.66,[.7,.74,.82]).box(0,.033,-.12,.01,.006,.62,[.45,.48,.55]).box(0,.025,-.465,.03,.012,.03,[.7,.74,.82])
       .box(0,.025,.23,.22,.035,.04,[.55,.42,.12]).box(0,.025,.36,.032,.032,.22,[.2,.1,.06]).ball(0,.025,.475,.03,.025,.03,[.55,.42,.12])}},
@@ -176,22 +198,27 @@ PROPS.sword.parts=[[0,.025,-.125,.028,.008,.355],[0,.025,.23,.11,.018,.022],[0,.
 PROPS.gun.parts=[[0,.137,-.02,.026,.034,.14],[0,.055,.085,.023,.055,.03],[0,.085,.028,.008,.022,.028]];
 PROPS.pillow.round=true;PROPS.pillow.hx=.25;PROPS.pillow.hz=.17;
 const partsOf=type=>PROPS[type].parts||(wheeled({type})?PROPS[type].col:[[0,PROPS[type].h/2,0,PROPS[type].hx,PROPS[type].h/2,PROPS[type].hz]]);
-const ORDER=['cart','box','chair','barrel','trash','gun','sword','pillow','cushion','book','apple','kart','flashlight'];
+const ORDER=['cart','box','chair','barrel','trash','gun','sword','pillow','cushion','book','apple','kart','flashlight','ammo'];
 const wheeled=o=>o.type==='cart'||o.type==='kart';
 // spawnable, but not a rigid item: it lives in S.npcs
 PROPS.monki={name:'Monki',hx:.35,hz:.25,h:1,col:[]};
-const CATS=[['Weapons',['gun','sword','pillow']],['Props',['flashlight','cushion','box','chair','book','apple','barrel','trash']],['Vehicles',['cart','kart']],['NPCs',['monki']]];
+PROPS.monker={name:'Monker',hx:.35,hz:.25,h:1,col:[]};
+const isNpc=t=>t==='monki'||t==='monker';
+const CATS=[['Weapons',['gun','ammo','sword','pillow']],['Props',['flashlight','cushion','box','chair','book','apple','barrel','trash']],['Vehicles',['cart','kart']],['NPCs',['monki','monker']]];
 // every clickable button: centre x,y and size in metres on the menu. Categories on top, items below.
 function buttons(){
+  if(S.menu.mode==='settings')return[
+    ...[['rain',.05],['vol',-.08]].flatMap(([set,y])=>[{set,d:-1,label:'-',x:.12,y,w:.11,h:.09},{set,d:1,label:'+',x:.37,y,w:.11,h:.09}]),
+    {set:'gore',d:0,label:S.set.gore?'ON':'OFF',x:.245,y:-.21,w:.36,h:.09}];
   const out=CATS.map((c,i)=>({cat:i,label:c[0],x:-.36+i*.24,y:.175,w:.225,h:.09}));
   if(S.menu.page!==null)CATS[S.menu.page][1].forEach((t,i)=>out.push({item:t,label:PROPS[t].name,x:-.32+(i%3)*.32,y:.05-(i/3|0)*.125,w:.3,h:.105}));
   return out;
 }
 
 // ---------- state ----------
-const S={rig:[0,0,0],vel:[0,0,0],hist:[],prevA:false,objs:[],npcs:[],shots:[],started:false,
+const S={rig:[0,0,0],vel:[0,0,0],hist:[],prevA:false,objs:[],npcs:[],shots:[],hp:100,kb:0,ko:0,bits:[],pools:[],set:{rain:10,vol:10,gore:false},prevY:false,started:false,
   hands:[0,1].map(()=>({p:null,anchor:null,touch:false,n:[0,1,0],prevTrig:false,prevB:false,draw:[0,-9,0],aim:[0,0,-1],rot:null})),
-  menu:{open:false,page:null,pos:[0,0,0],right:[1,0,0],n:[0,0,1],hover:-1},
+  menu:{open:false,mode:'spawn',page:null,pos:[0,0,0],right:[1,0,0],n:[0,0,1],hover:-1},
   step:0,level:'tutorial',spawnAt:[0,-1.2],doneFor:0,lobbyFor:0,yaw:0,turnReady:true,moved:0,cartDist:0,head:[0,EYE,-1.2],fwd:[0,0,-1],tut:null};
 let sfx=()=>{}, haptic=()=>{}, rainVolume=()=>{};
 
@@ -227,10 +254,11 @@ function pushOut(p,r,b){
 }
 // the slope pushes straight up, so nobody creeps downhill while standing still
 function pushRamp(p,r){
-  if(p[2]<=Z2||p[2]>=ZB)return null;
-  const ny=1/Math.hypot(1,K),gy=groundY(p[2]),d=(p[1]-gy)*ny;
+  const ramped=wedgeH(p[0],p[2])>0;
+  if(!ramped&&(p[2]<=Z2||p[2]>=ZB))return null;
+  const nf=floorNormal(p[0],p[2]),ny=nf[1],gy=groundY(p[2],p[0]),d=(p[1]-gy)*ny;
   if(d>=r||d<-.6)return null;
-  p[1]=gy+r/ny;return[0,ny,K*ny];
+  p[1]=gy+r/ny;return nf;
 }
 function hitTest(p,r,s){
   if(s.ramp)return pushRamp(p,r);
@@ -306,8 +334,8 @@ function contacts(o){
   const near=S.objs.filter(q=>q!==o&&len(sub(com(q),c))<1.8&&!wheeled(o));
   const ab=aabb(o),walls_=SOLID.filter(b=>[0,1,2].every(i=>ab.min[i]<b.max[i]+.15&&ab.max[i]>b.min[i]-.15));
   for(const a of points(o.type)){
-    const x=add(c,rot(o.R,a)),gy=groundY(x[2]);
-    if(x[1]<gy){const up=x[2]>Z2&&x[2]<ZB?norm([0,1,K]):[0,1,0];list.push({x,n:up,d:(gy-x[1])*up[1]})}
+    const x=add(c,rot(o.R,a)),gy=groundY(x[2],x[0]);
+    if(x[1]<gy){const up=floorNormal(x[0],x[2]);list.push({x,n:up,d:(gy-x[1])*up[1]})}
     for(const b of walls_){const p=[...x],n=pushOut(p,.001,b);if(n)list.push({x,n,d:len(sub(p,x))})}
     for(const q of near){
       const l=inv(q.R,sub(x,com(q))),h=half(q),D=PROPS[q.type];
@@ -383,29 +411,29 @@ function stepBody(o,dt){
   const ws=len(o.w);if(ws>15)o.w=mul(o.w,15/ws);
 }
 // the cart rolls on casters: it stays level, can yaw, and keeps its momentum
-const walls=o=>{const a=aabb(o);a.min[1]=Math.max(a.min[1],o.p[1]+.14);return SOLID.some(b=>overlap(a,b))};
+const walls=o=>{const a=aabb(o);a.min[1]=Math.max(a.min[1],o.p[1]+.14);return groundY(o.p[2],o.p[0])>o.p[1]+.14||SOLID.some(b=>overlap(a,b))};
 function stepCart(o,dt,drive){
-  const kart=o.type==='kart';
+  const kart=o.type==='kart',nf=floorNormal(o.p[0],o.p[2]),sloped=nf[1]<.995,wasY=o.p[1];
   if(kart){
     const f=rot(o.R,[0,0,-1]),n=Math.hypot(f[0],f[2])||1,fx=f[0]/n,fz=f[2]/n;
     let v=o.v[0]*fx+o.v[2]*fz; // tyres grip: no sideways sliding
     if(o.ground){
       const gas=drive?drive.gas:0;
       if(gas)v+=gas*(gas*v<0?10:5)*dt;else v*=Math.exp(-1.2*dt);
-      if(o.p[2]>Z2&&o.p[2]<ZB)v+=GRAV*K*.45*fz*dt;
-      v=clamp(v,-2.8,8);if(!gas&&Math.abs(v)<.06&&!(o.p[2]>Z2&&o.p[2]<ZB))v=0;
+      v+=GRAV*.45*(nf[0]*fx+nf[2]*fz)*dt;
+      v=clamp(v,-2.8,8);if(!gas&&Math.abs(v)<.06&&!sloped)v=0;
       o.v[0]=fx*v;o.v[2]=fz*v;
       o.w[1]=drive?-drive.steer*2*clamp(v/1.2,-1,1):0;
     }
     o.speed=v;
   }
-  const ramp=!kart&&o.ground&&o.p[2]>Z2&&o.p[2]<ZB;
-  if(ramp)o.v[2]+=GRAV*K*.7*dt;
+  const ramp=!kart&&o.ground&&sloped;
+  if(ramp){o.v[0]+=GRAV*nf[0]*.7*dt;o.v[2]+=GRAV*nf[2]*.7*dt}
   if(o.ground&&!kart){const f=Math.exp(-(ramp?.08:.6)*dt);o.v[0]*=f;o.v[2]*=f;if(!ramp&&Math.hypot(o.v[0],o.v[2])<.04)o.v[0]=o.v[2]=0}
   o.v[2]=clamp(o.v[2],kart?-8.5:-5,kart?8.5:5);
   // settle upright after being carried around
   const yaw=yawOf(o.R),Y=yawM(yaw),k=1-Math.exp(-7*dt),pivot=[...o.p];
-  const up=o.ground&&o.p[2]>Z2&&o.p[2]<ZB?norm([0,1,K]):[0,1,0];
+  const up=o.ground?nf:[0,1,0];
   const x=norm(sub(Y[0],mul(up,dot(Y[0],up)))),T=[x,up,cross(x,up)];
   o.R=ortho(o.R.map((v,i)=>add(v,mul(sub(T[i],v),k))));o.p=pivot;
   // casters: one end (whichever is closer) swings round to lead
@@ -429,8 +457,9 @@ function stepCart(o,dt,drive){
       if(!was&&walls(o)){o.p=old;if(Math.abs(o.v[i])>.5){sfx('bump');if((inCart()||inKart())===o)haptic(1,.6,50)}o.v[i]*=-.2;break}
     }
   }
-  const gy=groundY(o.p[2]);
-  if(o.p[1]<=gy+.001||(o.ground&&o.p[1]-gy<.08&&o.v[1]<=0)){o.p[1]=gy;o.v[1]=0;o.ground=true}else o.ground=false;
+  const gy=groundY(o.p[2],o.p[0]);
+  // keeping the upward speed from a ramp is what makes it jump off the end
+  if(o.p[1]<=gy+.001||(o.ground&&o.p[1]-gy<.08&&o.v[1]<=0)){o.p[1]=gy;o.v[1]=o.ground?clamp((gy-wasY)/dt,0,3):0;o.ground=true}else o.ground=false;
   if(walls(o)){ // turned or dropped into a wall: nudge back into the room
     const c=com(o);for(const b of SOLID)if(overlap(aabb(o),b)){const d=sub(c,mul(add(b.min,b.max),.5)),a=aabb(o);
       const push=[0,2].map(i=>({i,v:d[i]>0?b.max[i]-a.min[i]:b.min[i]-a.max[i]})).sort((x,y)=>Math.abs(x.v)-Math.abs(y.v))[0];
@@ -472,7 +501,7 @@ function free(type,p){const a=aabb({type,p});
   return !SOLID.some(b=>overlap(a,b))&&!S.objs.some(q=>overlap(a,aabb(q)))}
 function spawn(type){
   if(type==='cart'||type==='kart')S.objs=S.objs.filter(o=>o.type!==type);
-  if(type!=='monki'&&S.objs.length>=12)S.objs.splice(S.objs.findIndex(o=>o.type!=='cart'),1);
+  if(!isNpc(type)&&S.objs.length>=12)S.objs.splice(S.objs.findIndex(o=>o.type!=='cart'),1);
   const f=norm([S.fwd[0],0,S.fwd[2]]),d=PROPS[type];
   const want=add(S.head,mul(f,0.55+d.hz));
   let best=null,bd=1e9;
@@ -481,13 +510,13 @@ function spawn(type){
     const reach=Math.hypot(x-want[0],z-want[2]);if(reach>=bd)continue;
     if(Math.abs(x-S.head[0])<d.hx+.22&&Math.abs(z-S.head[2])<d.hz+.22)continue;
     // rest on the highest ground under the footprint
-    const p=[x,groundY(z-d.hz)+.02,z];
+    const p=[x,groundY(z-d.hz,x)+.02,z];
     if(free(type,p)&&clear(p)){bd=reach;best=p}
   }
   if(!best)return false;
-  if(type==='monki'){
+  if(isNpc(type)){
     if(S.npcs.length>=5)S.npcs.shift();
-    S.npcs.push(makeNpc(best,Math.atan2(S.head[0]-best[0],S.head[2]-best[2])+Math.PI));
+    const n=makeNpc(best,Math.atan2(S.head[0]-best[0],S.head[2]-best[2])+Math.PI);n.kind=type;S.npcs.push(n);
   }else S.objs.push(ori({type,p:best,v:[0,0,0],id:newId(),stamp:0}));sfx('spawn');return true;
 }
 
@@ -511,7 +540,7 @@ function makeNpc(at,yaw){
 const loose=(n,i)=>!!(PART[i]&n.off);
 // height of whatever is under (x,z): floor, ramp, desk, table...
 function supportY(x,z,y){
-  let h=groundY(z);
+  let h=groundY(z,x);
   for(const b of SOLID)if(x>b.min[0]&&x<b.max[0]&&z>b.min[2]&&z<b.max[2]&&b.max[1]<=y+.05&&b.max[1]>h)h=b.max[1];
   return h;
 }
@@ -539,7 +568,7 @@ function recover(n,dt){
   }
   const speed=Math.max(len(sub(n.p[1],n.prev[1])),len(sub(n.p[2],n.prev[2])))*4/dt;
   n.still=speed<.5?(n.still||0)+dt:0;
-  if(n.still>2.5){
+  if(n.still>(n.angry>0||n.scared>0?.7:2.5)){
     const target=standPose(n);
     if(target){n.rise={t:0,from:n.p.map(q=>[...q]),to:target.pose};n.hbTo=target.hb;sfx('pat')}
     else n.still=0;
@@ -577,7 +606,7 @@ function stepNpc(n,dt){
       for(const[a,b,bit]of JOINTS)if(!(n.off&bit))link(a,b,bit>16?makeNpc([0,0,0],0).wrist:0);
       for(const[a,b,d]of LIMITS)if(!(n.off&(PART[a]|PART[b])))link(a,b,d,true);
       n.p.forEach((p,i)=>{
-        const r_=RADII[i],was=[...p],gy=groundY(p[2]);
+        const r_=RADII[i],was=[...p],gy=groundY(p[2],p[0]);
         if(p[1]<gy+r_)p[1]=gy+r_;
         for(const c of near)hitTest(p,r_,c);
         if(len(sub(p,was))>1e-5)n.prev[i]=add(n.prev[i],mul(sub(p,n.prev[i]),it===4?.12:0)); // friction
@@ -591,9 +620,10 @@ function stepNpc(n,dt){
 function hitNpc(n,i,v,dt){
   if(!S.npcs.includes(n)){ // another player's monki: take it over
     if(S.npcs.length>=8)return n;
-    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,off:n.off,hb:n.hb,len:makeNpc([0,0,0],0).len,wrist:makeNpc([0,0,0],0).wrist};S.npcs.push(n);
+    n={id:n.id,stamp:n.stamp+1,p:n.p.map(q=>[...q]),prev:n.p.map(q=>[...q]),limp:n.limp,off:n.off,hb:n.hb,kind:n.kind,len:makeNpc([0,0,0],0).len,wrist:makeNpc([0,0,0],0).wrist};S.npcs.push(n);
   }
   if(!loose(n,i)||(n.off&1)){n.limp=true;n.still=0;n.rise=null}
+  if(v)provoke(n);
   if(v){const sp=len(v);if(sp>6)v=mul(v,6/sp);
     n.p.forEach((q,j)=>{const k=j===i?1:Math.max(0,.6-len(sub(q,n.p[i])));n.prev[j]=sub(n.prev[j],mul(v,k*dt/4))})}
   return n;
@@ -612,10 +642,93 @@ function npcTouch(p){
   return best;
 }
 
+// run over at speed: every joint breaks at once and the pieces fly apart
+const PIECES=[[0,11],[1,2,3,4],[9,5],[10,6],[12,14],[13,15],[7],[8]];
+function explode(n,drive,dt){
+  n.off=127;n.limp=true;n.still=0;n.rise=null;n.cool=.8;
+  const spread=k=>(Math.random()-.5)*k;
+  for(const piece of PIECES){
+    const v=[drive[0]*.6+spread(5),2+Math.random()*2.5,drive[2]*.6+spread(5)];
+    for(const i of piece)n.prev[i]=sub(n.p[i],mul(v,dt/4));
+  }
+  for(let i=0;i<40;i++)S.bits.push({p:add(n.p[1],[spread(.2),spread(.3),spread(.2)]),v:[spread(5)+drive[0]*.3,1+Math.random()*4,spread(5)+drive[2]*.3],
+    t:.6+Math.random()*.7,size:.012+Math.random()*.025,hot:i<12});
+  sfx('boom');
+}
+
+// ---------- brains: monki runs away, monker fights back ----------
+function provoke(n){
+  if(n.kind==='monker')n.angry=20;else n.scared=7;
+}
+const ARMS=[{bit:2|8|32,shoulder:9,elbow:5,e2:12,wrist:14,hand:7},{bit:4|16|64,shoulder:10,elbow:6,e2:13,wrist:15,hand:8}];
+function canStand(x,z,y){
+  return x>X0+.3&&x<X1-.3&&z>Z0+.3&&z<Z3-.3&&!SOLID.some(b=>x>b.min[0]-.24&&x<b.max[0]+.24&&z>b.min[2]-.24&&z<b.max[2]+.24&&b.max[1]>y+.15&&b.min[1]<y+.85);
+}
+function hurt(from){
+  S.hp=Math.max(0,S.hp-10);sfx('punch');haptic(0,1,150);haptic(1,1,150);
+  const d=norm([S.head[0]-from[0],0,S.head[2]-from[2]]);
+  if(!inCart()&&!inKart()){S.vel=[d[0]*3.2,2.2,d[2]*3.2];S.kb=.35;S.hist=[];S.wasPush=false;for(const h of S.hands){h.touch=false;h.p=null;h.obj=null}}
+  if(S.hp<=0){ // knocked out: wake up back at the start
+    S.hp=100;S.ko=3;S.started=false;S.vel=[0,0,0];S.kb=0;for(const n of S.npcs){n.angry=0;n.punch=null}sfx('boom');
+  }
+}
+function brain(n,dt){
+  if(n.limp||(n.off&1))return void(n.punch=null);
+  const monker=n.kind==='monker',hips=n.p[2];
+  const dx=S.head[0]-hips[0],dz=S.head[2]-hips[2],dist=Math.hypot(dx,dz);
+  if(n.angry>0){n.angry-=dt;if(dist>30)n.angry=0}
+  if(n.scared>0)n.scared-=dt;
+  const mood=monker?n.angry>0:n.scared>0;
+  if(!mood&&!n.busy)return;
+  let a=Math.atan2(n.hb[0],n.hb[2]); // the way its back points
+  const Y0=yawM(a),off=rot(Y0,REST[2]);
+  let x=hips[0]-off[0],z=hips[2]-off[2],y=groundY(z,x),speed=0;
+  if(mood){
+    let dir=monker?Math.atan2(dx,dz):Math.atan2(-dx,-dz);
+    if(!monker||dist>.62){ // walk, steering round whatever is in the way
+      speed=monker?1.8:2.5;
+      for(const turn of[0,.6,-.6,1.2,-1.2,1.9,-1.9,2.6]){
+        const t=dir+turn*(n.side||1),nx=x+Math.sin(t)*speed*dt,nz=z+Math.cos(t)*speed*dt;
+        if(canStand(nx+Math.sin(t)*.2,nz+Math.cos(t)*.2,y)&&canStand(nx,nz,y)){x=nx;z=nz;dir=t;break}
+        if(turn===2.6){speed=0;n.side=-(n.side||1)}
+      }
+    }
+    let diff=dir+Math.PI-a;diff=Math.atan2(Math.sin(diff),Math.cos(diff));a+=clamp(diff,-9*dt,9*dt);
+    y=groundY(z,x);
+  }
+  n.busy=mood; // one last frame after calming down puts it back in its resting pose
+  n.walk=(n.walk||0)+speed*dt*6;
+  const Y=yawM(a),base=[x,y,z],pose=REST.map(q=>add(base,rot(Y,q))),front=rot(Y,[0,0,-1]);
+  if(speed){ARMS.forEach((m,k)=>{const sw=Math.sin(n.walk+k*Math.PI)*.11,up=Math.max(0,Math.cos(n.walk+k*Math.PI))*.06;
+    for(const i of[m.hand,m.wrist])pose[i]=add(pose[i],add(mul(front,sw),[0,up,0]))})}
+  if(monker&&mood){
+    // guard up, then jab with whichever hand is still attached
+    n.cool2=(n.cool2||0)-dt;
+    const have=ARMS.filter(m=>!(n.off&m.bit));
+    if(!n.punch&&dist<.8&&Math.abs(S.head[1]-y-.7)<.8&&n.cool2<=0&&have.length){n.turnHand=!n.turnHand;n.punch={t:0,m:have[n.turnHand&&have.length>1?1:0],done:false};sfx('pat')}
+    for(const m of have){
+      let hand=add(pose[m.shoulder],add(mul(front,.17),[0,-.04,0]));
+      if(n.punch&&n.punch.m===m){
+        const reach=sub(add(S.head,[0,-.08,0]),pose[m.shoulder]),goal=add(pose[m.shoulder],mul(norm(reach),Math.min(.62,len(reach))));
+        hand=add(hand,mul(sub(goal,hand),Math.sin(Math.PI*Math.min(1,n.punch.t/.45))));
+      }
+      const elbow=add(mul(add(pose[m.shoulder],hand),.5),[0,-.1,0]);
+      pose[m.hand]=hand;pose[m.elbow]=pose[m.e2]=elbow;pose[m.wrist]=add(elbow,mul(sub(hand,elbow),.8));
+    }
+    if(n.punch){
+      n.punch.t+=dt;
+      if(!n.punch.done&&n.punch.t>.22){n.punch.done=true;if(dist<1&&!(n.off&n.punch.m.bit)&&len(sub(pose[n.punch.m.hand],S.head))<.5)hurt(hips)}
+      if(n.punch&&n.punch.t>.45){n.punch=null;n.cool2=.7}
+    }
+  }
+  n.hb=rot(Y,[0,0,1]);
+  n.p.forEach((q,i)=>{if(loose(n,i))return;n.p[i]=pose[i];n.prev[i]=[...pose[i]]});
+}
+
 // ---------- pulling pieces off ----------
 function rip(n,part){
   if(n.off&part)return false;
-  n.off|=part;n.limp=true;n.still=0;n.rise=null;sfx('rip');return true;
+  n.off|=part;n.limp=true;n.still=0;n.rise=null;sfx('rip');provoke(n);return true;
 }
 // yank a held head or arm, or hold two bits of one monki and pull them apart
 function checkRip(h,i,hv,dt){
@@ -634,17 +747,109 @@ function checkRip(h,i,hv,dt){
 }
 
 // ---------- weapons ----------
+const MAG=15, MAGWELL=[0,.02,.085];
+const hasMag=o=>o.mag!==false, roundsIn=o=>o.rounds===undefined?MAG:o.rounds;
+// axes of one body shape: 'head', 'torso', or an arm segment [from,to]
+function shapeOf(n,k){
+  const p=n.p;
+  if(k==='head'){const y=norm(sub(p[0],p[n.off&1?11:1])),h=n.hb||[0,0,1],z=norm(sub(h,mul(y,dot(h,y))));
+    return{c:add(p[0],mul(z,.01)),R:[cross(y,z),y,z],h:[.1,.1,.11],i:0}}
+  if(k==='torso'){const up=norm(sub(p[1],p[2])),sr=sub(p[4],p[3]),side=norm(sub(sr,mul(up,dot(sr,up)))),back=cross(side,up);
+    const y=norm(add(up,mul(back,.3))),z=norm(sub(back,mul(y,dot(back,y)))),x=cross(y,z);
+    return{c:add(p[1],add(mul(y,-.06),mul(z,.01))),R:[x,y,z],h:[.18,.15,.11],i:1}}
+  const[a,b,r_,i]=LIMB[k];
+  let d=sub(p[b],p[a]);if(len(d)<.02)d=sub(p[a],p[k===2?14:15]); // the hand is just a knob
+  const z=norm(d),ref=n.hb&&Math.abs(dot(n.hb,z))<.9?n.hb:Math.abs(z[1])<.9?[0,1,0]:[1,0,0],x=norm(cross(ref,z));
+  return{c:mul(add(p[a],p[b]),.5),R:[x,cross(z,x),z],r:r_,half:len(sub(p[b],p[a]))/2,i};
+}
+// arm shapes: [from, to, radius, particle that stands for it]
+const LIMB={0:[9,5,.065,5],1:[12,14,.058,14],2:[7,7,.065,7],3:[10,6,.065,6],4:[13,15,.058,15],5:[8,8,.065,8]};
+const SHAPES=['head','torso',0,1,2,3,4,5];
+// where a ray first meets a shape: {t, x, nrm} or null
+function rayShape(o,d,s){
+  if(s.h){
+    const lo=inv(s.R,sub(o,s.c)),ld=inv(s.R,d);let t0=0,t1=1e9,ax=-1;
+    for(let i=0;i<3;i++){
+      if(Math.abs(ld[i])<1e-6){if(Math.abs(lo[i])>s.h[i])return null;continue}
+      let a=(-s.h[i]-lo[i])/ld[i],b=(s.h[i]-lo[i])/ld[i];if(a>b)[a,b]=[b,a];
+      if(a>t0){t0=a;ax=i}t1=Math.min(t1,b);if(t0>t1)return null;
+    }
+    const x=add(o,mul(d,t0));return{t:t0,x,nrm:ax<0?mul(d,-1):mul(s.R[ax],-Math.sign(ld[ax]))};
+  }
+  let best=null;
+  for(let k=0;k<=6;k++){ // a capsule, as a row of balls
+    const c=add(s.c,mul(s.R[2],(k/3-1)*s.half)),to=sub(c,o),m=dot(to,d),miss=dot(to,to)-m*m,r2=s.r*s.r;
+    if(m<0||miss>r2)continue;
+    const t=m-Math.sqrt(r2-miss);if(!best||t<best.t){const x=add(o,mul(d,t));best={t,x,nrm:norm(sub(x,c))}}
+  }
+  return best;
+}
+// shoot a piece off: everything past that joint flies where the bullet was going
+function shootPiece(n,i,dir,dt){
+  const bit=JOINT[i];
+  if(!bit){hitNpc(n,i,add(mul(dir,4),[0,1,0]),dt);return}
+  if(!(n.off&bit)){n.off|=bit;sfx('rip')}
+  n.limp=true;n.still=0;n.rise=null;
+  const speed=bit===1?7:6,v=add(mul(dir,speed),[0,1.8,0]);
+  for(let k=0;k<n.p.length;k++)if(PART[k]&bit&&(PART[k]&n.off)<bit*2)n.prev[k]=sub(n.p[k],mul(v,dt/4));
+  burst(n.p[i],mul(dir,speed*.45),bit===1?45:14,bit===1?5:2.5);
+  if(bit===1)sfx('boom');
+}
+function burst(at,drift,count,spread,blood){
+  const w=k=>(Math.random()-.5)*k;
+  for(let i=0;i<count;i++)S.bits.push({p:add(at,[w(.1),w(.1),w(.1)]),v:[w(spread)+drift[0],w(spread)+1.2+drift[1],w(spread)+drift[2]],
+    t:(blood?1.2:.6)+Math.random()*.7,size:blood?.008+Math.random()*.016:.012+Math.random()*.025,hot:!blood&&i<count*.25,blood});
+  if(S.bits.length>260)S.bits.splice(0,S.bits.length-260);
+}
 function fire(o){
-  const dir=mul(o.R[2],-1),from=add(toWorld(o,[0,.14,-.17]),[0,0,0]);
-  let dist=12,hit=null;
-  for(const n of allNpcs())n.p.forEach((q,i)=>{
-    const to=sub(q,from),t=dot(to,dir);
-    if(t>0&&t<dist&&len(sub(to,mul(dir,t)))<RADII[i]+.05){dist=t;hit={n,i}}
-  });
+  if(!hasMag(o)||roundsIn(o)<=0){sfx('click');return false}
+  o.rounds=roundsIn(o)-1;
+  const dir=mul(o.R[2],-1),from=toWorld(o,[0,.14,-.17]);
+  let dist=30,hit=null;
+  for(const n of allNpcs())for(const k of SHAPES){
+    const s_=shapeOf(n,k),q=rayShape(from,dir,s_);
+    if(q&&q.t<dist){dist=q.t;hit={n,k,i:s_.i,x:q.x,nrm:q.nrm}}
+  }
   for(let t=.1;t<dist;t+=.1){const q=add(from,mul(dir,t));
-    if(q[1]<groundY(q[2])||SOLID.some(b=>[0,1,2].every(k=>q[k]>b.min[k]&&q[k]<b.max[k]))){dist=t;hit=null;break}}
-  if(hit)hitNpc(hit.n,hit.i,add(mul(dir,4),[0,1,0]),1/72);
-  S.shots.push({a:from,b:add(from,mul(dir,dist)),t:.07});sfx('shot');
+    if(q[1]<groundY(q[2],q[0])||SOLID.some(b=>[0,1,2].every(k=>q[k]>b.min[k]&&q[k]<b.max[k]))){dist=t;hit=null;break}}
+  if(hit){
+    const n=hitNpc(hit.n,hit.i,null,1/72);provoke(n);
+    if(S.set.gore){ // remember the hole in the shape's own axes, so it moves with it
+      const s_=shapeOf(n,hit.k);
+      n.holes=n.holes||[];n.holes.push({k:hit.k,l:inv(s_.R,sub(hit.x,s_.c)),m:inv(s_.R,hit.nrm),drip:2.5});if(n.holes.length>12)n.holes.shift();
+      burst(hit.x,mul(dir,1.4),22,1.8,true);
+    }
+    shootPiece(n,hit.i,dir,1/72);
+  }
+  S.shots.push({a:from,b:add(from,mul(dir,dist)),t:.07});sfx('shot');return true;
+}
+// taking the ammo out and putting it back
+function takeMag(gun){
+  const mag=ori({type:'ammo',p:[0,0,0],v:[0,0,0],id:newId(),stamp:0,rounds:roundsIn(gun),loading:false});
+  gun.mag=false;gun.rounds=0;mag.R=gun.R.map(v=>[...v]);setCom(mag,toWorld(gun,[0,-.04,.085]));S.objs.push(mag);return mag;
+}
+function reload(){
+  for(const h of S.hands){
+    const a=h.held;if(!a||a.type!=='ammo')continue;
+    let close=1e9,gun=null;
+    for(const g of S.objs)if(g.type==='gun'){const d=len(sub(com(a),toWorld(g,MAGWELL)));if(d<close){close=d;gun=g}}
+    if(close>.17)a.loading=true; // pulled clear, so it may go back in
+    else if(close<.1&&a.loading!==false&&!hasMag(gun)){
+      gun.mag=true;gun.rounds=roundsIn(a);S.objs.splice(S.objs.indexOf(a),1);h.held=null;sfx('step');haptic(S.hands.indexOf(h),.8,50);
+    }
+  }
+}
+// a fist: monker soaks up two before going down, monki drops at once
+function punch(n,i,v,dt){
+  sfx('punch');
+  if(n.kind==='monker'&&!n.limp&&!(n.off&1)&&(n.hits=(n.hits||0)+1)%3){
+    if(!S.npcs.includes(n))n=hitNpc(n,i,null,dt),n.limp=false;
+    provoke(n);n.punch=null;n.cool2=.45;
+    const d=norm([v[0],0,v[2]]);if(canStand(n.p[2][0]+d[0]*.3,n.p[2][2]+d[2]*.3,groundY(n.p[2][2],n.p[2][0])))
+      n.p.forEach((q,k)=>{if(loose(n,k))return;n.p[k]=add(q,mul(d,.18));n.prev[k]=[...n.p[k]]});
+    return;
+  }
+  hitNpc(n,i,add(mul(v,1.8),[0,.8,0]),dt);
 }
 // a swung sword or pillow knocks a monki over
 function swing(o,dt){
@@ -660,9 +865,11 @@ function swing(o,dt){
 
 // ---------- menu ----------
 const MW=1,MH=.62;
-function openMenu(){
+function saveSettings(){try{localStorage.setItem('afterhours-settings',JSON.stringify(S.set))}catch(e){}}
+try{const d=JSON.parse(localStorage.getItem('afterhours-settings'));if(d){for(const k of['rain','vol'])if(Number.isInteger(d[k]))S.set[k]=Math.max(0,Math.min(10,d[k]));S.set.gore=d.gore===true}}catch(e){}
+function openMenu(mode='spawn'){
   const f=norm([S.fwd[0],0,S.fwd[2]]),m=S.menu;
-  m.open=true;m.pos=sub(add(add(S.head,mul(f,.75)),[0,-.08,0]),S.rig); // kept relative to rig
+  m.open=true;m.mode=mode;m.pos=sub(add(add(S.head,mul(f,.75)),[0,-.08,0]),S.rig); // kept relative to rig
   m.n=mul(f,-1);m.right=cross([0,1,0],m.n);sfx('click');
 }
 function menuRay(origin,dir){
@@ -794,7 +1001,8 @@ function impacts(dt){
     if(s>.5)for(const n of allNpcs()){
       if(n.cool>0)continue;
       const i=n.p.findIndex(p=>inVehicle(v,p,.05));if(i<0)continue;
-      hitNpc(n,i,[v.v[0]*1.3,1+s*.4,v.v[2]*1.3],dt).cool=.5;sfx('punch');
+      if(s>1.5&&n.off!==127){explode(hitNpc(n,i,null,dt),v.v,dt);if((inCart()||inKart())===v)haptic(1,1,120)}
+      else{hitNpc(n,i,[v.v[0]*1.3,1+s*.4,v.v[2]*1.3],dt).cool=.5;sfx('punch')}
     }
   }
   for(const o of S.objs){
@@ -830,20 +1038,27 @@ function update(dt,input){
   }
   for(const v of S.objs)if(v.type==='kart'&&v!==riding)v.wheel=(v.wheel||0)*Math.exp(-6*dt);
   if(!drive)for(const h of S.hands)h.wheel=null;
-  const seated=drive&&(drive.gas||Math.abs(riding.speed||0)>.4); // hands cannot push you out while driving
+  if(S.kb>0)S.kb-=dt;if(S.ko>0)S.ko-=dt;
+  const seated=S.kb>0||drive&&(drive.gas||Math.abs(riding.speed||0)>.4); // hands cannot push you out while driving
   if(riding)for(const h of S.hands)if(h.held===riding)h.held=null;
   const right=input.hands[1];
 
   // menu + buttons
+  const yDown=!!(input.hands[0]&&input.hands[0].b);
+  if(yDown&&!S.prevY){if(S.menu.open&&S.menu.mode==='settings'){S.menu.open=false;sfx('click')}else openMenu('settings')}
+  S.prevY=yDown;
   S.menu.hover=-1;
   if(right){
     const h=S.hands[1];
-    if(right.b&&!h.prevB){if(S.menu.open){S.menu.open=false;sfx('click')}else openMenu()}
+    if(right.b&&!h.prevB){if(S.menu.open&&S.menu.mode==='spawn'){S.menu.open=false;sfx('click')}else openMenu()}
     if(S.menu.open){
       const i=menuRay(add(right.pos,S.rig),right.aim);S.menu.hover=i;
       if(right.trigger&&!h.prevTrig&&i>=0){
         const b=buttons()[i];haptic(1,.3,25);
-        if(b.item){if(spawn(b.item)){S.menu.open=false;haptic(1,.5,60)}}
+        if(b.set){
+          if(b.set==='gore'){S.set.gore=!S.set.gore;if(!S.set.gore)S.pools=[]}else S.set[b.set]=clamp(S.set[b.set]+b.d,0,10);
+          saveSettings();sfx('click')}
+        else if(b.item){if(spawn(b.item)){S.menu.open=false;haptic(1,.5,60)}}
         else{S.menu.page=b.cat;sfx('click')}
       }
     }
@@ -860,12 +1075,14 @@ function update(dt,input){
     if(!c){h.npc=null;h.held=null;h.p=null;h.touch=false;h.draw=[0,-9,0];continue}
     const shoulder=add(input.head,add(mul(yawR,i?.18:-.18),[0,-.2,0]));
     const target=add(add(shoulder,mul(sub(c.pos,shoulder),ARM)),S.rig);
+    h.right=i===1;h.curl=h.curl||[0,0];
+    [c.trigger,c.grip].forEach((down,k)=>h.curl[k]+=((down?1:0)-h.curl[k])*Math.min(1,dt*18));
     h.aim=c.aim;h.rot=c.rot;h.shoulder=add(shoulder,S.rig);
     const hv=h.last?mul(sub(c.pos,h.last),1/dt):[0,0,0];h.last=[...c.pos];
     claim(target,(c.grip&&!h.prevGrip)||len(hv)>.25);
     if(h.wheel&&riding){h.prevGrip=true;h.p=[...target];h.draw=target;h.touch=false;h.prevFire=c.trigger;continue}
     // grab a monki by whatever part is under the hand
-    if(c.grip&&!h.prevGrip){
+    if(c.grip&&!h.prevGrip&&!c.trigger){
       const t=npcTouch(target);
       if(t&&t.d<.12&&!S.objs.some(o=>len(sub(target,nearest(o,target)))<Math.max(0,t.d))){
         const n=hitNpc(t.n,t.i,null,dt);for(const g of S.hands)if(g.npc&&g.npc.n===n&&g.npc.i===t.i)g.npc=null;
@@ -876,21 +1093,25 @@ function update(dt,input){
     if(h.npc){h.npc.at=target;
       if(c.trigger&&!h.prevFire&&JOINT[h.npc.i]&&rip(h.npc.n,JOINT[h.npc.i]))haptic(i,1,90); // trigger tears it off
       else checkRip(h,i,hv,dt)}
-    // punch
-    if(!h.held&&!h.npc){
-      const t=npcTouch(target),fist=c.lastPos?mul(sub(c.pos,c.lastPos),1/dt):[0,0,0];
-      if(t&&t.d<HAND_R){
-        if(!h.punching&&len(fist)>1.1){hitNpc(t.n,t.i,add(mul(fist,1.6),[0,.6,0]),dt);sfx('punch');haptic(i,.9,60);h.punching=true}
+    // punch: hold both triggers to make a fist, then swing
+    h.fist=!!(c.trigger&&c.grip)&&!h.held&&!h.npc&&!(i===1&&S.menu.open);
+    if(h.fist){
+      const t=npcTouch(target),swing_=c.lastPos?mul(sub(c.pos,c.lastPos),1/dt):[0,0,0];
+      if(t&&t.d<HAND_R+.05){
+        if(!h.punching&&len(swing_)>1.1){punch(t.n,t.i,swing_,dt);haptic(i,.9,60);h.punching=true}
       }else h.punching=false;
-    }
+    }else h.punching=false;
     // grab with the grip button
-    if(c.grip&&!h.prevGrip){
+    if(c.grip&&!h.prevGrip&&!c.trigger){
       let best=null,bd=.14;
       for(const o of S.objs){
         if(o===riding)continue;
         const d=len(sub(target,nearest(o,target)));
         if(d<bd){bd=d;best=o}
       }
+      // other hand on the bottom of a held gun: pull the ammo out instead
+      const gun=S.hands[1-i].held;
+      if(gun&&gun.type==='gun'&&hasMag(gun)&&len(sub(target,toWorld(gun,[0,0,.085])))<.12&&(!best||best===gun)){best=takeMag(gun);sfx('click')}
       if(best){
         for(const g of S.hands)if(g.held===best)g.held=null;
         h.held=best;h.off=inv(c.rot,sub(com(best),target));h.rel=best.R.map(v=>inv(c.rot,v));h.obj=null;
@@ -907,7 +1128,7 @@ function update(dt,input){
     if(h.held&&(!c.grip||!S.objs.includes(h.held))){release(h.held);h.held=null;list=solids()}
     const pull=c.trigger&&!h.prevFire;h.prevFire=c.trigger;
     if(h.held&&h.held.type==='flashlight'&&pull&&!S.menu.open){h.held.dark=!h.held.dark;sfx('click')}
-    if(h.held&&h.held.type==='gun'&&pull&&!S.menu.open){fire(h.held);haptic(i,.8,50)}
+    if(h.held&&h.held.type==='gun'&&pull&&!S.menu.open)haptic(i,fire(h.held)?.8:.15,50);
     // hands push the cart and loose things
     for(const o of(h.held||h.npc?[]:S.objs)){
       if(o===riding||o.noPush>0||S.hands.some(g=>g.held===o))continue;
@@ -982,9 +1203,10 @@ function update(dt,input){
       if(len(v)>.4){S.vel=mul(v,JUMP);const sp=len(S.vel);if(sp>MAXSPD)S.vel=mul(S.vel,MAXSPD/sp)}
     }
     S.hist=[];S.wasPush=false;
-    if(grounded){S.vel[0]*=Math.exp(-18*dt);S.vel[2]*=Math.exp(-18*dt);if(Math.hypot(S.vel[0],S.vel[2])<.15)S.vel[0]=S.vel[2]=0}
+    if(grounded&&!(S.kb>0)){S.vel[0]*=Math.exp(-18*dt);S.vel[2]*=Math.exp(-18*dt);if(Math.hypot(S.vel[0],S.vel[2])<.15)S.vel[0]=S.vel[2]=0}
   }
   S.moved+=Math.hypot(S.rig[0]-startRig[0],S.rig[2]-startRig[2]);
+  reload();
   // held things follow the hand to where it ended up, after it pushed off whatever it touched
   S.hands.forEach((h,i)=>{
     const c=input.hands[i];if(!c||!(h.held||h.npc))return;
@@ -1015,11 +1237,22 @@ function update(dt,input){
     }
   }
   impacts(dt);
+  for(const n of S.npcs)brain(n,dt);
   for(const n of S.npcs)stepNpc(n,dt);
   // in the lobby, driving into another player's item takes it over so it can be knocked about
   if(riding&&Math.hypot(riding.v[0],riding.v[2])>.5)for(const x of[-.3,0,.3])claim(toWorld(riding,[x,.2,(dot(rot(riding.R,[0,0,-1]),riding.v)>0?-1:1)*(PROPS[riding.type].hz+.05)]),true);
   for(const o of S.objs)if(o.cool>0)o.cool-=dt;
   S.shots=S.shots.filter(q=>(q.t-=dt)>0);
+  S.bits=S.bits.filter(b=>(b.t-=dt)>0);
+  if(S.set.gore)for(const n of S.npcs)for(const hole of n.holes||[])if(hole.drip>0){
+    hole.drip-=dt;if(Math.random()<dt*9){const s_=shapeOf(n,hole.k);S.bits.push({p:add(s_.c,rot(s_.R,hole.l)),v:[0,0,0],t:1.2,size:.012,blood:true})}
+  }
+  for(const b of S.bits){
+    b.v[1]-=GRAV*dt;b.p=add(b.p,mul(b.v,dt));
+    const floor=groundY(b.p[2],b.p[0])+b.size/2;if(b.p[1]<floor){
+      if(b.blood&&!b.landed){b.landed=true;b.t=Math.min(b.t,.05);S.pools.push({p:[b.p[0],groundY(b.p[2],b.p[0])+.004+Math.random()*.003,b.p[2]],r:b.size*(2+Math.random()*2.5)});if(S.pools.length>90)S.pools.shift()}
+      b.p[1]=floor;b.v=[b.v[0]*.5,0,b.v[2]*.5]}
+  }
   S.head=add(input.head,S.rig);
   if(S.head[1]<-DROP-3){S.started=false;S.vel=[0,0,0]} // safety respawn
   tutorial(dt);
@@ -1124,19 +1357,21 @@ function buildLobbyData(){
     solid(x-.17,0,z,x+.17,1.9,z+.75,METAL);
     for(let k=0;k<4;k++)deco.push([x-Math.sign(x)*.172,1.65-k*.05,z+.37,.006,.012,.4,DARK]);
   }
-  // basement storage
-  for(const[x,z,h]of[[-7,19,1],[-6,19,.5],[-7,20,.5],[6,24,1.4],[7.2,24,.7],[5,18.5,.6],[-3,25,.8],[2,21,.45]])solid(x-.5,D,z-.5,x+.5,D+h,z+.5,[.36,.26,.15]);
+  // go-kart park: tyre stacks and cones
+  for(const[x,z]of[[-7.2,17],[-7.2,27.2],[7.2,17],[7.2,27.2],[1.6,26.6]]){
+    solid(x-.3,D,z-.3,x+.3,D+.5,z+.3,[.035,.035,.04]);deco.push([x,D+.25,z,.62,.08,.62,[.55,.06,.05]])}
+  for(const[x,z]of[[-2.6,18.2],[-2.6,19.6],[2.6,21.6],[-3,22.4],[1.8,17.6]])deco.push([x,D+.02,z,.26,.04,.26,DARK],[x,D+.14,z,.14,.2,.14,[.9,.35,.03]],[x,D+.29,z,.07,.1,.07,[.9,.35,.03]]);
   return{H,X0:-34,X1:34,Z0:-46,Z2:4,ZB:16,Z3:28,STATIC:walls,ramp:[-2,2],windows,deco};
 }
 const LOBBY=buildLobbyData();
 let L=TUTORIAL;
 function setLevel(name){
-  S.level=name;L=name==='lobby'?LOBBY:TUTORIAL;
+  S.level=name;parkOn=name==='lobby';L=name==='lobby'?LOBBY:TUTORIAL;
   ({H,X0,X1,Z0,Z2,ZB,Z3,STATIC}=L);SOLID=STATIC.filter(b=>b.max[1]>0);
 }
 function enterLobby(){
   setLevel('lobby');
-  S.objs=[];S.npcs=[];S.shots=[];S.vel=[0,0,0];S.hist=[];S.wasPush=false;S.menu.open=false;S.tut=null;S.started=false;S.lobbyFor=0;
+  S.objs=[];S.npcs=[];S.shots=[];S.bits=[];S.pools=[];S.vel=[0,0,0];S.hist=[];S.wasPush=false;S.menu.open=false;S.tut=null;S.started=false;S.lobbyFor=0;
   for(const h of S.hands){h.p=null;h.held=null;h.npc=null;h.touch=false;h.obj=null;h.last=null;h.shoving=h.fresh=null}
   S.spawnAt=[Math.random()*1.6-.8,-6+Math.random()*7];
   netConnect();sfx('spawn');
@@ -1195,14 +1430,14 @@ function netReceive(topic,text){
   for(const q of d.o.slice(0,14)){
     if(!q||!ORDER.includes(q.t)||!vec(q.p)||!unit(q.x)||!unit(q.y)||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s))continue;
     const prev=old&&old.objs.find(o=>o.id===q.i);
-    objs.push({id:q.i,type:q.t,stamp:q.s,busy:!!q.b,dark:!!q.d,to:q.p,p:prev?prev.p:[...q.p],R:ortho([q.x,q.y,q.x]),w:[0,0,0]});
+    objs.push({id:q.i,type:q.t,stamp:q.s,busy:!!q.b,dark:!!q.d,mag:q.r!==-1,rounds:Number.isInteger(q.r)?clamp(q.r,0,15):15,to:q.p,p:prev?prev.p:[...q.p],R:ortho([q.x,q.y,q.x]),w:[0,0,0]});
     // someone else took this item over
     S.objs=S.objs.filter(o=>!(o.id===q.i&&(q.s>o.stamp||(q.s===o.stamp&&from>NET.id))));
   }
   const npcs=[];
   for(const q of(Array.isArray(d.n)?d.n.slice(0,8):[])){
     if(!q||typeof q.i!=='string'||q.i.length>12||!Number.isInteger(q.s)||!Array.isArray(q.p)||q.p.length!==16||!q.p.every(v=>vec(v)))continue;
-    npcs.push({id:q.i,stamp:q.s,p:q.p,limp:!!q.l,off:q.o&127});
+    npcs.push({kind:q.k===1?'monker':'monki',id:q.i,stamp:q.s,p:q.p,limp:!!q.l,off:q.o&127});
     S.npcs=S.npcs.filter(n=>!(n.id===q.i&&(q.s>n.stamp||(q.s===n.stamp&&from>NET.id))));
   }
   NET.peers.set(from,{npcs,age:0,to:d.h,h:old?old.h:[...d.h],f:d.f,a:hands,objs});
@@ -1216,7 +1451,7 @@ function claim(target,active){
   if(!active||S.level!=='lobby')return;
   for(const o of ghosts())if(!o.busy&&len(sub(target,nearest(o,target)))<HAND_R+.06){
     if(S.objs.length>=14)return;
-    S.objs.push({type:o.type,p:[...o.p],R:o.R,w:[0,0,0],v:[0,0,0],id:o.id,stamp:o.stamp+1,dark:o.dark});
+    S.objs.push({type:o.type,p:[...o.p],R:o.R,w:[0,0,0],v:[0,0,0],id:o.id,stamp:o.stamp+1,dark:o.dark,mag:o.mag,rounds:o.rounds});
   }
 }
 const n2=a=>a.map(v=>Math.round(v*100)/100);
@@ -1235,8 +1470,8 @@ function netUpdate(dt){
   const riding=inCart()||inKart();
   publish({h:n2(S.head),f:n2(norm(S.fwd)),
     a:S.hands.map(h=>h.p&&h.rot?{p:n2(h.draw),x:n2(h.rot[0]),y:n2(h.rot[1])}:null),
-    n:S.npcs.slice(0,8).map(n=>({i:n.id,s:n.stamp,l:n.limp?1:0,o:n.off,p:n.p.map(n2)})),
-    o:S.objs.slice(0,14).map(o=>({i:o.id,t:o.type,s:o.stamp||0,p:n2(o.p),x:n2(o.R[0]),y:n2(o.R[1]),d:o.dark?1:0,b:o===riding||S.hands.some(h=>h.held===o)?1:0}))});
+    n:S.npcs.slice(0,8).map(n=>({k:n.kind==='monker'?1:0,i:n.id,s:n.stamp,l:n.limp?1:0,o:n.off,p:n.p.map(n2)})),
+    o:S.objs.slice(0,14).map(o=>({i:o.id,t:o.type,s:o.stamp||0,p:n2(o.p),x:n2(o.R[0]),y:n2(o.R[1]),d:o.dark?1:0,r:o.type==='gun'&&!hasMag(o)?-1:o.type==='gun'||o.type==='ammo'?roundsIn(o):0,b:o===riding||S.hands.some(h=>h.held===o)?1:0}))});
 }
 
 // ---------- static scenery ----------
@@ -1258,6 +1493,15 @@ function buildLobby(){
       m.box(c[0],.45,c[2],d[0]+tx,.9,d[2]+tz,LOW);m.box(c[0],.9,c[2],d[0]+tx*2,.04,d[2]+tz*2,TRIM)}
   }
   for(const d of LOBBY.deco)m.box(...d);
+  for(const q of RAMPS){
+    const base=LOBBY.STATIC[1].max[1],along=q.axis==='x';
+    const P=(u,v)=>{const x=along?q.x0+(q.x1-q.x0)*u:q.x0+(q.x1-q.x0)*v,z=along?q.z0+(q.z1-q.z0)*v:q.z0+(q.z1-q.z0)*u;return[x,base+q.h0+(q.h1-q.h0)*u+.004,z]};
+    const G=(u,v)=>{const p=P(u,v);return[p[0],base,p[2]]},quad=(a,b,c,d,col)=>{const n=norm(cross(sub(b,a),sub(d,a)));m.tri([a,b,c,a,c,d],n[1]<0?mul(n,-1):n,col)};
+    for(let i=0;i<8;i++)quad(P(i/8,0),P((i+1)/8,0),P((i+1)/8,1),P(i/8,1),i%2?[.42,.27,.12]:[.34,.21,.09]);
+    for(const v of[0,1])quad(G(0,v),G(1,v),P(1,v),P(0,v),[.16,.17,.2]);
+    for(const u of[0,1])quad(G(u,0),G(u,1),P(u,1),P(u,0),[.16,.17,.2]);
+    const top=q.h1>q.h0?1:0;m.bar(add(P(top,0),[0,.01,0]),add(P(top,1),[0,.01,0]),.06,[.8,.6,.05]);
+  }
   for(const w of L.windows){
     const b=(a,y,sa,sy,col=TRIM)=>w.axis?m.box(w.at,y,a,.07,sy,sa,col):m.box(a,y,w.at,sa,sy,.07,col);
     for(const y of[w.y0,(w.y0+w.y1)/2,w.y1])b(w.c,y,w.w,.05);
@@ -1322,7 +1566,7 @@ function buildRoom(){
 }
 
 // ---------- rendering ----------
-let lights=[],builtFor=null,wheelMesh,capMesh,lensMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
+let palmMesh,fingerMesh,gloveMesh,hpTex,hpKey,lights=[],builtFor=null,wheelMesh,capMesh,lensMesh,chunkMesh,sparkMesh,bloodMesh,holeMesh,poolMesh,plateMesh,headMesh,gl,prog={},room,propMesh={},handMesh,armMesh,torsoMesh,outside,dynBuf,rainBuf,quadBuf,hudTex,menuTex,hudKey='',menuKey='';
 const COMMON=`#version 300 es
 precision highp float;`;
 function shader(vs,fs){
@@ -1397,9 +1641,19 @@ in vec2 uv;uniform sampler2D tex;out vec4 o;void main(){o=texture(tex,uv);}`);
   const hand=Mesh().box(0,0,.02,.1,.07,.11,SKIN).box(0,.02,.04,.11,.055,.1,FUR);
   for(let i=0;i<4;i++)hand.box(-.036+i*.024,-.008,-.055,.021,.034,.06,SKIN);
   hand.box(0,0,.1,.085,.07,.07,FUR);handMesh=meshVao(hand);
+  palmMesh=meshVao(Mesh().box(0,0,.02,.1,.07,.11,SKIN).box(0,.02,.04,.11,.055,.1,FUR).box(0,0,.1,.085,.07,.07,FUR));
+  fingerMesh=meshVao(Mesh().box(0,0,-.5,1,.032,1,SKIN));
+  gloveMesh=meshVao(Mesh().ball(0,0,-.015,.085,.075,.095,[.75,.04,.03]).ball(.06,-.02,.01,.035,.035,.05,[.75,.04,.03]).box(0,0,.075,.1,.09,.04,[.85,.85,.85]));
+  hpTex=makeTex(256,112);
   armMesh=meshVao(Mesh().cyl(0,.5,0,.065,1,FUR,8,.048));
   torsoMesh=meshVao(Mesh().box(0,-.36,.1,.36,.26,.22,FUR).box(0,-.36,-.015,.22,.19,.02,SKIN).box(0,-.53,.11,.28,.12,.2,FUR));
   capMesh=meshVao(Mesh().cyl(0,0,0,1,1,[.85,.03,.03],14));
+  chunkMesh=meshVao(Mesh().box(0,0,0,1,1,1,[1.6,.05,.04]));
+  sparkMesh=meshVao(Mesh().box(0,0,0,1,1,1,[14,6,1]));
+  bloodMesh=meshVao(Mesh().box(0,0,0,1,1,1,[.9,.015,.015]));
+  holeMesh=meshVao(Mesh().box(0,0,0,1,1,1,[.015,0,0]));
+  poolMesh=meshVao(Mesh().cyl(0,0,0,1,1,[.55,.01,.01],10));
+  plateMesh=meshVao(Mesh().box(0,0,0,.056,.016,.07,[.3,.32,.36]));
   lensMesh=meshVao(Mesh().cyl(0,0,0,1,1,[14,12,8],14));
   {const w=Mesh(),P=i=>[Math.cos(i*Math.PI/8)*.125,Math.sin(i*Math.PI/8)*.125,0];
     for(let i=0;i<16;i++)w.bar(P(i),P(i+1),.028,DARK);
@@ -1425,7 +1679,7 @@ function panel(g,w,h){
 function paintUI(){
   const others=NET.peers.size;
   const card=S.level==='tutorial'?STEPS[S.step]:['PUBLIC LOBBY',
-    NET.status==='online'?(others===1?'1 other gorilla here':others+' other gorillas here'):NET.status==='connecting'?'Connecting...':'Offline: exploring alone','Press B to spawn items.'];
+    NET.status==='online'?(others===1?'1 other gorilla here':others+' other gorillas here'):NET.status==='connecting'?'Connecting...':'Offline: exploring alone','B: spawn items   Y: settings'];
   const key=S.level+card.join('|');
   if(hudKey!==key){
     hudKey=key;const{g}=hudTex,[title,...lines]=card;
@@ -1434,22 +1688,42 @@ function paintUI(){
     g.fillStyle='#66759c';g.font='32px sans-serif';if(S.level==='tutorial'&&S.step<3)g.fillText('Step '+(S.step+1)+' of 3',512,415);
     upload(hudTex);
   }
-  const k=S.menu.page+':'+S.menu.hover;
+  const k=[S.menu.mode,S.menu.page,S.menu.hover,S.set.rain,S.set.vol,S.set.gore].join(':');
   if(S.menu.open&&menuKey!==k){
     menuKey=k;const{g,c}=menuTex,q=c.width/MW;
-    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText('SPAWN MENU  v15',c.width/2,58);
+    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText((S.menu.mode==='settings'?'SETTINGS':'SPAWN MENU')+'  v21',c.width/2,58);
     g.fillStyle='#40568a';g.fillRect(30,(MH/2-.115)*q,c.width-60,4);
+    if(S.menu.mode==='settings'){
+      g.fillStyle='#d5dcee';g.font='44px sans-serif';g.textAlign='left';
+      for(const[t,y]of[['Rain volume',.05],['Overall volume',-.08],['Gore',-.21]])g.fillText(t,50,(MH/2-y)*q);
+      g.textAlign='center';for(const[v,y]of[[S.set.rain,.05],[S.set.vol,-.08]])g.fillText(v*10+'%',(.245+MW/2)*q,(MH/2-y)*q);
+    }
     buttons().forEach((b,i)=>{
       const x=(b.x+MW/2)*q,y=(MH/2-b.y)*q,w=b.w*q,h=b.h*q;
       const on=b.cat!==undefined&&b.cat===S.menu.page;
-      g.fillStyle=i===S.menu.hover?'#3d5da8':on?'#8fb0ff':b.item?'#182444':'#24345e';g.fillRect(x-w/2,y-h/2,w,h);
+      g.fillStyle=i===S.menu.hover?'#3d5da8':on?'#8fb0ff':b.set==='gore'&&S.set.gore?'#8a1c1c':b.item?'#182444':'#24345e';g.fillRect(x-w/2,y-h/2,w,h);
       g.fillStyle=on&&i!==S.menu.hover?'#0a1020':'#e6ecff';g.font=(b.item?'40px':'bold 42px')+' sans-serif';g.fillText(b.label,x,y);
     });
-    if(S.menu.page===null){g.fillStyle='#66759c';g.font='40px sans-serif';g.fillText('Pick a category',c.width/2,c.height*.62)}
+    if(S.menu.mode==='spawn'&&S.menu.page===null){g.fillStyle='#66759c';g.font='40px sans-serif';g.fillText('Pick a category',c.width/2,c.height*.62)}
     upload(menuTex);
   }
 }
 function drawMesh(m,model){gl.uniformMatrix4fv(prog.lit.u.m,false,model);gl.bindVertexArray(m.a);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+function drawFingers(h){
+  const at=q=>add(h.draw,rot(h.rot,q));
+  drawMesh(palmMesh,basis(h.rot[0],h.rot[1],h.rot[2],h.draw));
+  const segment=(from,a,length,wide)=>{ // a finger bone bent a radians toward the palm; returns its tip
+    const y=rot(h.rot,[0,Math.cos(a),-Math.sin(a)]),z=rot(h.rot,[0,Math.sin(a),Math.cos(a)]);
+    drawMesh(fingerMesh,basis(mul(h.rot[0],wide),y,mul(z,length),at(from)));
+    return add(from,[0,-Math.sin(a)*length,-Math.cos(a)*length]);
+  };
+  for(let i=0;i<4;i++){
+    const c=h.curl?h.curl[(i===(h.right?0:3))?0:1]:0; // index finger follows the trigger, the rest follow grip
+    const mid=segment([-.036+i*.024,-.008,-.04],c*1.5,.034,.021);segment(mid,c*3.1,.03,.02);
+  }
+  const c=h.curl?Math.max(...h.curl):0,side=h.right?-1:1;
+  segment([side*.056,-.012-c*.016,.012-c*.035],c*.8,.042,.024);
+}
 function drawWheel(o){
   const a=o.wheel||0,x=[1,0,0],y=norm([0,.11,.05]);
   const X=add(mul(x,Math.cos(a)),mul(y,Math.sin(a))),Y=add(mul(x,-Math.sin(a)),mul(y,Math.cos(a)));
@@ -1478,7 +1752,7 @@ function drawNpc(n){
     const f=attached?norm(sub(p[hand],p[e2])):n.hd[k]||norm(sub(p[wrist],p[e2]));n.hd[k]=f;
     if(!attached){cap(p[wrist],f,.052);cap(add(p[hand],mul(f,-.04)),f,.052)}
     const z=mul(f,-1),x=norm(cross(Math.abs(z[1])>.9?back:[0,1,0],z));
-    drawMesh(handMesh,basis(x,cross(z,x),z,p[hand]));
+    drawMesh(n.kind==='monker'?gloveMesh:handMesh,basis(x,cross(z,x),z,p[hand]));
   });
 }
 function drawQuad(tex,pos,right,up,n,w,h){
@@ -1503,6 +1777,23 @@ function render(vp,eye,time){
     const m=basis(o.R[0],o.R[2],mul(o.R[1],-1),toWorld(o,[0,.04,-.121]));drawMesh(lensMesh,mm(m,new Float32Array([.034,0,0,0,0,.004,0,0,0,0,.034,0,0,0,0,1])))}
   for(const o of S.objs){ori(o);drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
   for(const n of allNpcs())drawNpc(n);
+  const cube=(p,z,mesh)=>drawMesh(mesh,basis([z,0,0],[0,z,0],[0,0,z],p));
+  if(S.set.gore){
+    for(const n of S.npcs)for(const hole of n.holes||[]){
+      const s_=shapeOf(n,hole.k),p=add(s_.c,rot(s_.R,hole.l)),out=rot(s_.R,hole.m);
+      cube(p,.03,bloodMesh);cube(add(p,mul(out,.01)),.017,holeMesh);
+    }
+    for(const q of S.pools)drawMesh(poolMesh,basis([q.r,0,0],[0,.002,0],[0,0,q.r],q.p));
+  }
+  // magazine in the gun, and a light for every round left
+  for(const o of[...S.objs,...(S.level==='lobby'?ghosts():[])]){
+    if(o.type!=='gun'&&o.type!=='ammo')continue;
+    ori(o);const gun=o.type==='gun';
+    if(gun&&!hasMag(o))continue;
+    if(gun)drawMesh(plateMesh,basis(o.R[0],o.R[1],o.R[2],toWorld(o,[0,-.006,.085])));
+    for(let i=0;i<roundsIn(o);i++)cube(toWorld(o,gun?[0,.171,.11-i*.012]:[.023,.015+i*.0065,0]),gun?.008:.005,sparkMesh);
+  }
+  for(const b of S.bits){const z=b.size*Math.min(1,b.t*3);drawMesh(b.blood?bloodMesh:b.hot?sparkMesh:chunkMesh,basis([z,0,0],[0,z,0],[0,0,z],b.p))}
   // other players and their items
   if(S.level==='lobby'){
     for(const o of ghosts()){drawMesh(propMesh[o.type],basis(o.R[0],o.R[1],o.R[2],o.p));if(o.type==='kart')drawWheel(o)}
@@ -1523,9 +1814,22 @@ function render(vp,eye,time){
     const wrist=add(h.draw,mul(h.rot[2],.1)),a=sub(wrist,h.shoulder),l=len(a)||1,y=norm(a);
     const x=norm(cross(y,Math.abs(y[1])>.9?[1,0,0]:[0,1,0])),z=cross(x,y);
     drawMesh(armMesh,basis(x,mul(y,l),z,h.shoulder));
-    drawMesh(handMesh,basis(h.rot[0],h.rot[1],h.rot[2],h.draw));
+    drawFingers(h);
   }
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  const lh=S.hands[0];
+  if(lh.p&&lh.rot){
+    const key=S.hp+':'+(S.ko>0);
+    if(hpKey!==key){
+      hpKey=key;const{g}=hpTex;panel(g,256,112);
+      g.fillStyle=S.hp>50?'#7dffa0':S.hp>20?'#ffd166':'#ff5a5a';g.font='bold 46px sans-serif';g.fillText(S.ko>0?'KO!':S.hp+'/100',128,44);
+      g.fillStyle='#232c44';g.fillRect(20,78,216,18);g.fillStyle=S.hp>50?'#35c46a':S.hp>20?'#d9a521':'#d32f2f';g.fillRect(20,78,216*S.hp/100,18);
+      upload(hpTex);
+    }
+    const at=add(lh.draw,add(mul(lh.rot[2],.12),[0,.065,0])),n=norm(sub(S.head,at)),right=norm(cross([0,1,0],n));
+    gl.useProgram(prog.tex.p);gl.uniformMatrix4fv(prog.tex.u.vp,false,vp);gl.uniform1i(prog.tex.u.tex,0);
+    drawQuad(hpTex,at,right,cross(n,right),n,.11,.048);
+  }
   gl.useProgram(prog.rain.p);gl.uniformMatrix4fv(prog.rain.u.vp,false,vp);gl.uniform1f(prog.rain.u.t,time%1000);
   gl.depthMask(false);gl.bindVertexArray(rainBuf.a);gl.drawArrays(gl.LINES,0,rainBuf.n);
   gl.disable(gl.BLEND);
@@ -1607,31 +1911,33 @@ function makeRain(sr){
 }
 function startAudio(){
   const ac=new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+  const master=ac.createGain();master.gain.value=S.set.vol/10;master.connect(ac.destination);
   const n=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate),d=n.getChannelData(0);
   for(let i=0,l=0;i<d.length;i++){const w=Math.random()*2-1;l=l*.86+w*.14;d[i]=l+(Math.random()<.0006?w*.7:0)}
   const noise=(type,freq,vol,dur)=>{
     const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
-    s.buffer=n;f.type=type;f.frequency.value=freq;g.gain.value=vol;s.connect(f).connect(g).connect(ac.destination);
+    s.buffer=n;f.type=type;f.frequency.value=freq;g.gain.value=vol;s.connect(f).connect(g).connect(master);
     if(dur){g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+dur);s.start(0,Math.random()*2,dur)}
     else{s.loop=true;s.start()}
   };
   // rain: hiss on the glass, separate droplets, and a low rumble
-  const rg=ac.createGain();rg.gain.value=.8;rg.connect(ac.destination);
+  const rg=ac.createGain();rg.gain.value=.8;rg.connect(master);
   const[left,right]=makeRain(ac.sampleRate),buf=ac.createBuffer(2,left.length,ac.sampleRate);
   buf.getChannelData(0).set(left);buf.getChannelData(1).set(right);
   const rain=ac.createBufferSource();rain.buffer=buf;rain.loop=true;rain.connect(rg);rain.start();
-  rainVolume=d=>rg.gain.setTargetAtTime(clamp(1.25-d*.07,.4,1.1),ac.currentTime,.3);
+  rainVolume=d=>{rg.gain.setTargetAtTime(clamp(1.25-d*.07,.4,1.1)*S.set.rain/10,ac.currentTime,.15);master.gain.setTargetAtTime(S.set.vol/10,ac.currentTime,.05)};
   let lastRoll=0;
   sfx=k=>{
     if(k==='pat')noise('lowpass',350,.7,.09);
     else if(k==='rip'){noise('bandpass',700,1.3,.18);noise('lowpass',250,1.2,.2)}
+    else if(k==='boom'){noise('lowpass',160,2,.55);noise('bandpass',600,1.4,.25);noise('highpass',1500,.5,.1)}
     else if(k==='punch'){noise('lowpass',220,1.4,.14);noise('bandpass',1100,.5,.05)}
     else if(k==='shot'){noise('highpass',900,.9,.08);noise('lowpass',300,1.2,.16)}
     else if(k==='bump')noise('bandpass',900,.8,.2);
     else if(k==='spawn')noise('lowpass',500,.9,.3);
     else if(k==='roll'){if(ac.currentTime-lastRoll>.11){lastRoll=ac.currentTime;noise('bandpass',260+Math.random()*120,.5,.13)}}
     else{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=k==='step'?520:760;g.gain.value=.05;
-      g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.18);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.2)}
+      g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.18);o.connect(g).connect(master);o.start();o.stop(ac.currentTime+.2)}
   };
   return ac;
 }
