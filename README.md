@@ -24,6 +24,7 @@ If Enter VR reports an error inside the itch page, the embed is blocking VR. Try
 | Pick category or item | Point right hand, right trigger |
 | Fire gun | Trigger on the hand holding it |
 | Knock over Monki | Grab, punch, shoot, or swing the sword or pillow |
+| Shooting Monki | head or chest gets a big hole, a shot arm piece bursts; a holed head stays down |
 | Pull off Monki's head or arms | Grab and yank hard, or hold two parts and pull apart |
 | Monki getting up | Stands again after a few seconds, unless the head is off |
 | Grab / throw any item | Hold grip near it (not the cart you sit in) |
@@ -52,7 +53,20 @@ Guide: https://developers.meta.com/horizon/documentation/web/pwa-packaging/
 `ARM` arm length, `JUMP` and `MAXSPD` jump strength, `SL` / `DROP` ramp size, `EYE` starting eye height.
 
 ## Public lobby
-After the tutorial (move, spawn a cart, get in) you join a shared school: classrooms, library, cafeteria, gym and a basement.
+You join a shared school straight away: classrooms, library, cafeteria, gym and a basement. Press B to spawn things.
+
+## Computer (next to where you spawn)
+Touch the desk, or point at the screen and pull the right trigger. Point and trigger to type.
+- **Change name:** shows above your head to other players.
+- **Join private room:** everyone who types the same code (for example `ROEM`) is in the same room. Codes are not passwords: anyone who guesses one can join.
+- **Public lobby:** back to everyone.
+
+## Staff room (owner only)
+Open the game once on your headset with `#key=YOUR-SECRET-KEY` at the end of the address. It is remembered on that headset.
+Do not put the key in your GitHub files or share that link. Inside, touch the red button to get the Foot Kart. Touch the yellow stand to put the Ban Hammer in your right hand;
+touch it again or press A to put it away. It whacks Monkis and knocks other players flying (no damage, no banning).
+A player list hangs above the computer at spawn.
+A browser game cannot read Meta usernames, and someone who edits the code on their own device could get past this door.
 - Needs internet, and a host that allows WebSockets (itch.io or your own site). Claude's page preview blocks it.
 - Player and item positions are relayed through a free public MQTT broker (HiveMQ, with EMQX as backup). No accounts, chat, voice or names.
 - Public brokers have no uptime or security guarantees; anyone who knows the topic can read or send positions. Use your own server before a real release.
