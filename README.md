@@ -62,6 +62,7 @@ Touch the desk, or point at the screen and pull the right trigger. Point and tri
 - **Public lobby:** back to everyone.
 
 ## Staff room (owner only)
+It is at spawn, straight across from the computer, under the STAFF ONLY sign.
 Open the game once on your headset with `#key=YOUR-SECRET-KEY` at the end of the address. It is remembered on that headset.
 Do not put the key in your GitHub files or share that link. Inside, touch the red button to get the Foot Kart. Touch the yellow stand to put the Ban Hammer in your right hand;
 touch it again or press A to put it away. It whacks Monkis and knocks other players flying (no damage, no banning).

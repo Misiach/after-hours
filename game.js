@@ -1520,7 +1520,7 @@ function buildLobbyData(){
   // long corridors with classrooms off them
   for(const s of[-1,1]){
     wall(1,s*18,-46,4,[door(-40),door(-28),door(-16),door(-3)]);
-    for(const z of[-34,-22,-10])wall(0,z,s<0?-34:18,s<0?-18:34,s>0&&z!==-34?[]:[door(s*26,2.6)]); // staff room has one door
+    for(const z of[-34,-22,-10])wall(0,z,s<0?-34:18,s<0?-18:34,[door(s*26,2.6)]);
     for(let z=-44;z<0;z+=6)if(![-40,-28,-16].some(d=>Math.abs(d-z-.5)<2.2)){
       const x=s*17.68;solid(x-.17,0,z,x+.17,1.9,z+1.5,METAL);
       deco.push([x-s*.172,1.5,z+.75,.006,.5,.02,DARK]);
@@ -1543,24 +1543,24 @@ function buildLobbyData(){
   // locker room
   for(const z of[-31,-28,-25]){solid(21,0,z-.3,31,1.9,z+.3,METAL);for(let x=21.5;x<31;x+=.7)deco.push([x,1.4,z+.302,.02,.6,.006,DARK],[x,1.4,z-.302,.02,.6,.006,DARK]);
     solid(22,0,z+1,30,.4,z+1.4,WOOD_)}
-  // staff room
-  for(const x of[23,29]){table(x===23?22:31,-12,2.4,1.4);solid(x-1.2,0,-20.6,x+1.2,.5,-19.8,[.22,.1,.1]);solid(x-1.2,.5,-20.6,x+1.2,1,-20.3,[.22,.1,.1])}
-  // the ban hammer stand, with a little model of it on the wall behind
-  solid(20.25,0,-14.25,20.75,.56,-13.75,[.12,.12,.14]);
-  deco.push([20.5,.59,-14,.3,.06,.3,[.9,.65,.08]],[18.18,1.45,-14,.03,.7,.07,[.3,.17,.08]],[18.19,1.82,-14,.06,.2,.42,[.6,.04,.03]],[18.2,1.82,-14,.07,.21,.09,[.9,.65,.08]]);
+  // teachers' lounge
+  for(const x of[23,29]){table(x,-16,2.4,1.4);solid(x-1.2,0,-20.6,x+1.2,.5,-19.8,[.22,.1,.1]);solid(x-1.2,.5,-20.6,x+1.2,1,-20.3,[.22,.1,.1])}
   // the computer desk by the spawn
   solid(1.4,.4,-4.65,1.85,.45,-3.55,WOOD_);
   for(const z of[-4.6,-3.6])deco.push([1.45,.2,z,.05,.4,.05,STEEL],[1.8,.2,z,.05,.4,.05,STEEL]);
   deco.push([1.76,.47,-4.1,.1,.03,.2,DARK],[1.75,.56,-4.1,.04,.18,.06,DARK],[1.67,.74,-4.1,.05,.36,.54,DARK], // stand and monitor
     [1.51,.462,-4.1,.14,.022,.38,[.14,.15,.17]],[1.5,.465,-3.82,.07,.03,.045,DARK],[1.66,.54,-4.55,.24,.2,.1,[.2,.21,.23]]);
   for(let i=0;i<9;i++)for(let j=0;j<3;j++)deco.push([1.475+j*.035,.476,-4.26+i*.04,.025,.008,.03,[.55,.57,.6]]);
-  // the foot button on its pedestal
-  solid(20.25,0,-18.25,20.75,.56,-17.75,[.12,.12,.14]);
-  deco.push([20.5,.59,-18,.3,.06,.3,[.9,.04,.03]]);
-  // STAFF sign over the door
-  {const font={S:'111100111001111',T:'111010010010010',A:'111101111101101',F:'111100111100100'};
-    deco.push([17.83,2.72,-16,.03,.42,1.5,[.05,.05,.06]]);
-    [...'STAFF'].forEach((ch,n)=>[...font[ch]].forEach((bit,i)=>{if(bit==='1')deco.push([17.81,2.86-(i/3|0)*.065,-16.6+n*.27+(i%3)*.065,.02,.06,.06,[.95,.8,.2]])}))}
+  // staff room: the middle classroom, straight across from the computer. One door.
+  solid(-3.45,0,-7.15,-2.95,.56,-6.65,[.12,.12,.14]);                 // foot button
+  deco.push([-3.2,.59,-6.9,.3,.06,.3,[.9,.04,.03]]);
+  solid(-3.45,0,-3.35,-2.95,.56,-2.85,[.12,.12,.14]);                 // ban hammer stand
+  deco.push([-3.2,.59,-3.1,.3,.06,.3,[.9,.65,.08]],[-3.2,1.45,-2.17,.07,.7,.03,[.3,.17,.08]],[-3.2,1.82,-2.18,.42,.2,.06,[.6,.04,.03]],[-3.2,1.82,-2.19,.09,.21,.07,[.9,.65,.08]]);
+  solid(-11.95,0,-6.6,-11.15,.5,-3.4,[.22,.1,.1]);solid(-11.95,.5,-6.6,-11.65,1,-3.4,[.22,.1,.1]); // sofa
+  // STAFF ONLY over the door
+  {const font={S:'111100111001111',T:'111010010010010',A:'111101111101101',F:'111100111100100',O:'111101101101111',N:'110101101101101',L:'100100100100111',Y:'101101010010010'};
+    deco.push([-1.83,2.73,-5,.03,.46,2.2,[.45,.03,.03]]);
+    [...'STAFF ONLY'].forEach((ch,n)=>[...(font[ch]||'')].forEach((bit,i)=>{if(bit==='1')deco.push([-1.81,2.87-(i/3|0)*.07,-4.045-n*.205-(i%3)*.055,.02,.066,.052,[.95,.92,.85]])}))}
   // old classroom
   for(const x of[21,24,27,30])for(const z of[-6.5,-3.5,-.5])table(x,z,.8,.55);
   // auditorium: stage and rows of seats with an aisle
@@ -1577,7 +1577,7 @@ function buildLobbyData(){
   wall(0,28.15,-10,10,[win(-5,1,-1.6),win(5,1,-1.6)],D);
   wall(1,-10.15,16,28,[],D);wall(1,10.15,16,28,[],D);
   // classrooms: desks and a teacher's table
-  for(const[a,b]of[[-14,-8],[-8,-2],[-2,4]]){
+  for(const[a,b]of[[-14,-8],[-2,4]]){
     for(const x of[-9.5,-7,-4.8])for(const z of[a+1.5,b-1.5]){
       solid(x-.4,.66,z-.28,x+.4,.72,z+.28,WOOD_);
       for(const dx of[-.35,.35])for(const dz of[-.23,.23])deco.push([x+dx,.33,z+dz,.04,.66,.04,STEEL]);
@@ -1611,7 +1611,7 @@ function buildLobbyData(){
 const LOBBY=buildLobbyData();
 let L=LOBBY;
 // the staff room door is a wall for everyone except the owner
-const STAFF_DOOR=Object.assign(box(17.9,0,-17,18.1,2.4,-15),{col:[.2,.11,.06]});
+const STAFF_DOOR=Object.assign(box(-2.1,0,-6,-1.9,2.4,-4),{col:[.2,.11,.06]});
 function setLevel(){
   S.level='lobby';parkOn=true;
   ({H,X0,X1,Z0,Z2,ZB,Z3,STATIC}=L);if(!S.staff)STATIC=[...STATIC,STAFF_DOOR];
@@ -1689,13 +1689,13 @@ async function checkStaff(){
   try{localStorage.setItem('afterhours-staff',k)}catch(e){}
   if(m)history.replaceState(null,'',location.pathname); // keep the key off the screen
 }
-const FOOT_BUTTON=[20.5,.62,-18];
+const FOOT_BUTTON=[-3.2,.62,-6.9];
 function spawnFoot(){
   S.objs=S.objs.filter(o=>o.type!=='foot');
-  S.objs.push({type:'foot',p:[27,.02,-16],R:yawM(Math.PI/2),w:[0,0,0],v:[0,0,0],id:newId(),stamp:0});
+  S.objs.push({type:'foot',p:[-7,.02,-5],R:yawM(-Math.PI/2),w:[0,0,0],v:[0,0,0],id:newId(),stamp:0});
   sfx('spawn');
 }
-const HAMMER_STAND=[20.5,.62,-14];
+const HAMMER_STAND=[-3.2,.62,-3.1];
 const unequip=()=>{if(!S.objs.some(o=>o.equipped))return false;S.objs=S.objs.filter(o=>!o.equipped);for(const h of S.hands)if(h.held&&h.held.equipped)h.held=null;sfx('click');return true};
 function equipHammer(input){
   const c=input&&input.hands[1],h=S.hands[1];if(!c||!h.p)return;
@@ -1709,7 +1709,7 @@ function staffRoom(dt,input){
   if(S.btnCool>0)S.btnCool-=dt;
   if(!S.staff){ // no sneaking through the door
     const[x,,z]=S.head;
-    if(x>18&&x<34&&z>-22&&z<-10){S.rig=add(S.rig,[16.5-x,0,-16-z]);S.head=[16.5,S.head[1],-16];S.vel=[0,0,0];for(const h of S.hands){h.p=null;h.held=null;h.touch=false}}
+    if(x>-12&&x<-2&&z>-8&&z<-2){S.rig=add(S.rig,[-.6-x,0,-5-z]);S.head=[-.6,S.head[1],-5];S.vel=[0,0,0];for(const h of S.hands){h.p=null;h.held=null;h.touch=false}}
     return;
   }
   S.hands.forEach((h,i)=>{
@@ -1904,7 +1904,7 @@ function buildScenery(){
   }
   outside=meshVao(sky);rainBuf=vao(rain,[4,1]);
   lights=L.windows.map(w=>{const i=w.at-w.out*.35,y=(w.y0+w.y1)/2+.15;return w.axis?[i,y,w.c]:[w.c,y,i]});
-  lights.push([27,1.9,-15],[23,2.6,-17]); // the staff room has its lamps on
+  lights.push([-6,1.9,-5],[-3,2.6,-4.5],[-10,2.6,-5]); // the staff room has its lamps on
 }
 function initGL(context){
 
@@ -2008,7 +2008,7 @@ function paintUI(){
   const k=[S.menu.mode,S.menu.typing,S.menu.text,S.name,S.room,S.menu.page,S.menu.hover,S.set.rain,S.set.vol,S.set.gore].join(':');
   if(S.menu.open&&menuKey!==k){
     menuKey=k;const{g,c}=menuTex,q=c.width/MW;
-    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText(({settings:'SETTINGS',pc:S.menu.typing==='name'?'YOUR NAME':S.menu.typing==='room'?'ROOM CODE':'COMPUTER'}[S.menu.mode]||'SPAWN MENU')+'  v28',c.width/2,58);
+    panel(g,c.width,c.height);g.fillStyle='#8fb0ff';g.font='bold 54px sans-serif';g.fillText(({settings:'SETTINGS',pc:S.menu.typing==='name'?'YOUR NAME':S.menu.typing==='room'?'ROOM CODE':'COMPUTER'}[S.menu.mode]||'SPAWN MENU')+'  v29',c.width/2,58);
     g.fillStyle='#40568a';g.fillRect(30,(MH/2-.115)*q,c.width-60,4);
     if(S.menu.mode==='settings'){
       g.fillStyle='#d5dcee';g.font='44px sans-serif';g.textAlign='left';
